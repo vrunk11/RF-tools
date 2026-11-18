@@ -60,6 +60,33 @@ std::string mediumName(const std::string &medium);
 // The medium of a file made of files that say these: the one they all say, when the ones that say anything agree; none (unknown) when they do not.
 std::string mergedMedium(const std::vector<std::string> &media);
 
+// The picture of the disc (the sleeve, a photograph) and the two web addresses that go with it, said of the whole file (specification 3, the
+// same as the cover of an LDX file): a PNG or a JPEG of at most kMaxCoverHeight pixels and kMaxCoverBytes bytes, kept in the metadata; or
+// the place of the picture (`imageUrl`: a web address or a path), which is used when there is no picture in the file; and `linkUrl`, a web
+// address that opens when the user clicks the picture. A tool never fetches an address by itself.
+constexpr size_t kMaxCoverBytes = 2u << 20;
+constexpr uint32_t kMaxCoverHeight = 800;
+struct FileCover
+{
+    // The bytes of the picture, and its media type ("image/png" or "image/jpeg"); both empty when the file keeps none.
+    std::vector<uint8_t> image;
+    std::string imageType;
+    // Where the picture is, instead of in the file (`http://`, `https://`, or a path relative to the file's folder); empty: not said.
+    std::string imageUrl;
+    // The page that opens from the picture (`http://` or `https://` only); empty: not said.
+    std::string linkUrl;
+
+    bool any() const { return !image.empty() || !imageUrl.empty() || !linkUrl.empty(); }
+    bool operator==(const FileCover &o) const { return image == o.image && imageType == o.imageType && imageUrl == o.imageUrl && linkUrl == o.linkUrl; }
+};
+// A web address a link may have: `http://` or `https://` followed by something, on one line.
+bool validLink(const std::string &text);
+// The media type of the bytes of a picture by their start ("image/png", "image/jpeg"), or "" when they are none of them.
+std::string imageTypeOf(const std::vector<uint8_t> &bytes);
+// The cover as a person gave it, made fit for the file: a picture of a kind and a size that are allowed (throws rfx::Error when it is not), and
+// addresses that are valid (an address that is not one throws too); empty fields stay empty.
+FileCover checkedCover(FileCover cover);
+
 // What a person changes of that in a track: what is not given is left as it is; an empty text, or 0 for the copy, takes the value away.
 struct InfoEdit
 {
@@ -81,6 +108,10 @@ struct InfoEdit
 struct SourceMeta;
 // What a person said of the disc and the signal, as a line of text (for `rfx info`): "standard ntsc, reference ..., copy 2, face A, signal CVBS".
 std::string describeInfo(const SourceMeta &sm);
+// What the file says of its cover, as lines for `rfx info` (each starts with two spaces and ends with a newline; empty when it says nothing).
+std::string describeCover(const FileCover &cover);
+// The same in the YAML of `rfx info --yaml` (the picture itself is not in it: its type and size are).
+void putCoverYaml(class Node &doc, const FileCover &cover);
 
 struct SourceMeta
 {
@@ -158,6 +189,8 @@ struct ArchiveMeta
     size_t segment = 0;
     // What was captured (see kMedia): of the whole file; empty when not said.
     std::string medium;
+    // The picture of the disc and its addresses, of the whole file (empty when not said).
+    FileCover cover;
     std::vector<SourceMeta> sources;
 };
 
@@ -168,8 +201,8 @@ std::vector<uint8_t> serializeMeta(const ArchiveMeta &meta);
 // The metadata of the FLAC variant (the attachment rfx.json, specification 9): one
 // entry per audio track, with the predictor fields zero or empty.
 // The variant stores its tracks as FLAC (`codec` "flac") or as raw PCM (`codec` "raw"); parse says which in `codecOut`.
-std::vector<SourceMeta> parseFlacMeta(const uint8_t *data, size_t size, std::string *codecOut = nullptr, std::string *mediumOut = nullptr);
-std::vector<uint8_t> serializeFlacMeta(const std::vector<SourceMeta> &tracks, const char *codec = "flac", const std::string &medium = std::string());
+std::vector<SourceMeta> parseFlacMeta(const uint8_t *data, size_t size, std::string *codecOut = nullptr, std::string *mediumOut = nullptr, FileCover *coverOut = nullptr);
+std::vector<uint8_t> serializeFlacMeta(const std::vector<SourceMeta> &tracks, const char *codec = "flac", const std::string &medium = std::string(), const FileCover &cover = FileCover());
 
 // Lower-case hex of `bytes`.
 std::string toHex(const uint8_t *bytes, size_t size);

@@ -17,6 +17,7 @@
 #include <QDialog>
 
 class QComboBox;
+class CoverWidget;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
@@ -28,17 +29,27 @@ class TrackEditDialog : public QDialog
 
 public:
     // `meta`: the track as it is in its file; `medium`: what was captured, said of the whole file.
-    TrackEditDialog(const rfx::SourceMeta &meta, const std::string &medium, QWidget *parent = nullptr);
+    TrackEditDialog(const rfx::SourceMeta &meta, const std::string &medium, const rfx::FileCover &cover, QWidget *parent = nullptr);
 
     // What the person changed, and only that.
     rfx::TrackEdit edit() const;
     // What was captured, of the whole file, when the person changed it.
     std::optional<std::string> medium() const;
+    // The cover of the whole file, when the person changed it.
+    std::optional<rfx::FileCover> cover() const;
     bool changed() const;
 
 private:
     rfx::SourceMeta m_meta;
     std::string m_medium;
+    rfx::FileCover m_originalCover;
+    rfx::FileCover m_cover;
+    CoverWidget *m_coverView = nullptr;
+    QLineEdit *m_coverUrl = nullptr;
+    QLineEdit *m_linkUrl = nullptr;
+    QPushButton *m_coverClear = nullptr;
+    void showCover();
+    void pickCover();
     QComboBox *m_source = nullptr;
     QLineEdit *m_name = nullptr;
     QPlainTextEdit *m_notes = nullptr;

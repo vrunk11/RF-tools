@@ -57,6 +57,9 @@ struct PackOptions
     // What was captured, of the whole file (see kMedia): given, it replaces what the files say ("" is not said); not given, a new file says nothing and
     // one made from files says what they say (when they agree).
     std::optional<std::string> medium;
+    // The picture of the disc and its addresses, of the whole file (see FileCover): given, it replaces what the files say (an empty one takes them away); not
+    // given, a new file has none and one made from one file keeps that file's (none when files are merged: the cover of the file that is added is not taken).
+    std::optional<FileCover> cover;
     // The source is not said and the capture is to be treated as a LaserDisc anyway (the TBC curve is only worked out for a LaserDisc).
     bool assumeLaserdisc = false;
     // The captures are of a PAL disc (NTSC when not).

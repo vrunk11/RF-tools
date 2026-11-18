@@ -3,6 +3,8 @@
 add_library(rfx-gui-common STATIC
     appearancemenus.cpp
     collapse.cpp
+    coverimage.cpp
+    coverwidget.cpp
     standarddialog.cpp
     theme.cpp
     themeeditordialog.cpp)

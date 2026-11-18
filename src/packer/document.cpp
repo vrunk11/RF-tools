@@ -92,6 +92,26 @@ static QString mediumOfFile(const QString &path)
     return QString::fromStdString(rfx::Archive(path).meta().medium);
 }
 
+// What the file says of its cover.
+static rfx::FileCover coverOfFile(const QString &path)
+{
+    if (rfx::isFlacArchive(path)) {
+        rfx::FileCover cover;
+        rfx::readFlacMeta(path, nullptr, nullptr, &cover);
+        return cover;
+    }
+    return rfx::Archive(path).meta().cover;
+}
+
+void Document::setCover(const rfx::FileCover &cover)
+{
+    if (cover == m_cover) {
+        return;
+    }
+    m_cover = cover;
+    touched();
+}
+
 void Document::setMedium(const QString &medium)
 {
     if (medium == m_medium) {
@@ -113,6 +133,7 @@ bool Document::open(const QString &path, QString *error)
         m_opened = true;
         m_codec = stored ? (storedCodec == "raw" ? Codec::Raw : Codec::Flac) : Codec::Rfx;
         m_medium = mediumOfFile(path);
+        m_cover = coverOfFile(path);
         m_rateHz = m_entries.empty() ? 0.0 : m_entries.front().meta.rateHz;
         m_bits = m_entries.empty() ? 0 : static_cast<int>(m_entries.front().meta.bits);
         m_touched = false;
@@ -168,6 +189,10 @@ bool Document::addArchive(const QString &path, QString *error)
             }
             said.push_back(mediumOfFile(path).toStdString());
             m_medium = QString::fromStdString(rfx::mergedMedium(said));
+        }
+        // (a list that starts from a file takes its cover when it has none of its own; the cover of a file that is added after it is not taken)
+        if (m_archives.empty() && !m_cover.any()) {
+            m_cover = coverOfFile(path);
         }
         m_archives.push_back(path);
         m_touched = true;
@@ -245,6 +270,7 @@ void Document::clear()
     m_bits = 0;
     m_codec = Codec::Rfx;
     m_medium.clear();
+    m_cover = rfx::FileCover();
     m_touched = false;
     emit changed();
 }
@@ -377,6 +403,7 @@ Job Document::toJob(const QString &output, const rfx::PackOptions &options) cons
     job.output = output;
     job.options = options;
     job.options.medium = m_medium.toStdString();
+    job.options.cover = m_cover;
     job.codec = m_codec;
     for (const Entry &e : m_entries) {
         if (e.removed) {

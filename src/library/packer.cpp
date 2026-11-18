@@ -438,6 +438,7 @@ std::unique_ptr<PreparedPack> prepareCaptures(const std::vector<QString> &given,
     phase("lag tables");
     ArchiveMeta &meta = prepared->meta;
     meta.medium = o.medium.value_or(std::string());
+    meta.cover = o.cover.value_or(FileCover());
     meta.segment = o.segment;
     if (meta.segment == 0) {
         throw Error("the segment size must be positive");
@@ -804,6 +805,9 @@ std::vector<PackedTrack> packCapturesLike(const std::vector<QString> &inputs, co
     PackOptions likeOptions = options;
     if (!likeOptions.medium) {
         likeOptions.medium = like.meta().medium;
+    }
+    if (!likeOptions.cover) {
+        likeOptions.cover = like.meta().cover;
     }
     std::map<size_t, size_t> placeOf;
     for (size_t k = 0; k < tracks.size(); ++k) {

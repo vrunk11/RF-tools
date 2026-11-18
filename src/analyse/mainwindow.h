@@ -105,9 +105,9 @@ public:
     bool verifyTracks(std::optional<int> track, bool quiet = false);
     // Write what `edit` changes of track `k` in its .rfx file: the file is written again aside (the samples are copied as they are, nothing is coded
     // again) and takes its place, and the files are opened again as they were. False, with the reason said unless `quiet`, when it could not be.
-    bool rewriteTrack(int k, const rfx::TrackEdit &edit, bool quiet = false, std::optional<std::string> medium = std::nullopt);
+    bool rewriteTrack(int k, const rfx::TrackEdit &edit, bool quiet = false, std::optional<std::string> medium = std::nullopt, std::optional<rfx::FileCover> cover = std::nullopt);
     // The same for several tracks of one file (edits by their number in it). The file is written beside itself and put in its place without closing anything: what is shown stays as it is.
-    bool rewriteFile(const QString &path, const std::map<size_t, rfx::TrackEdit> &edits, bool quiet = false, std::optional<std::string> medium = std::nullopt);
+    bool rewriteFile(const QString &path, const std::map<size_t, rfx::TrackEdit> &edits, bool quiet = false, std::optional<std::string> medium = std::nullopt, std::optional<rfx::FileCover> cover = std::nullopt);
     // Whether the work of the TBC curve is to be done for the track: for a LaserDisc; for a source that is not said, asked (Yes is how it is read while
     // the file is open: nothing is written in it); for another source, no (and why). The session asks it before starting that work.
     bool treatAsLaserdisc(int k);

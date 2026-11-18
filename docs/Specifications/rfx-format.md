@@ -95,7 +95,7 @@ The payload of the block in the cluster of track `n + 1` is one JSON object
 (UTF-8, as `serde_json` writes it):
 
 ```
-{ "format": "rfx", "version": 1, "segment": 262144, "medium": "ld", "sources": [ T0, T1, ... ] }
+{ "format": "rfx", "version": 1, "segment": 262144, "medium": "ld", "cover_url": "covers/a.jpg", "link_url": "https://example.com/disc", "sources": [ T0, T1, ... ] }
 ```
 
 A reader refuses `format` other than `"rfx"` and `version` other than 1.
@@ -137,6 +137,18 @@ the value given:
 | `capture` | integer | the number of the **capture** itself, 1 or more (one copy of a disc can be captured several times: it is not the number of the copy); written only when said (default absent) |
 | `face` | string | the face of the disc: `"A"`, `"B"`, `"AB"` or `"BA"` (both, in that order, in the capture); written only when said (default absent) |
 | `signal` | string | what was captured: `"cvbs"` (composite) or `"yc"` (separate luma and chroma); written only when said (default absent) |
+
+**The cover of the disc, and its link.** Three more members of the same root object, all optional and said of **the whole file** (not of a capture), the same as
+the cover of an LDX file (so that an LDX file made from an `.rfx` one inherits them as they are): `cover` is a picture of the disc (the sleeve, a photograph), a **PNG
+or a JPEG** of at most 800 pixels high and 2 MiB, kept whole as Base64 (`cover_type`, `"image/png"` or `"image/jpeg"`, says which; a reader finds it from the start of the
+bytes when it is missing); `cover_url` is **where the picture is, instead of in the file**, a web address (`http://` or `https://`) or a path, absolute or relative to
+the folder of the `.rfx` file (`covers/side-a.jpg`, `/` between the folders), used when the file keeps no picture of its own; `link_url` is a web address (`http://` or
+`https://` only, on one line) that opens when the user clicks the picture (the page of the disc, a database, a video). They are written only when they are said, so that a
+file without them is the same bytes as before, and in the FLAC and raw variant they are at the root of `rfx.json` in the same way (section 9). A reader ignores one that
+does not fit (a picture that is neither PNG nor JPEG or is too heavy, a link that is not a web address), and **a tool never fetches a web address by itself**: it shows it
+and opens it only when the user asks (a file that is given to someone must not make their computer ask a server for anything). A tool that writes a file from one file keeps
+its cover; from several, it writes none unless it is given one (the cover of a file that is added to another is not taken), as for `medium` it can be said again or
+taken away; `rfx pack` and `rfx tag` say it with `--cover`, `--cover-url` and `--link`.
 
 Unknown fields are ignored. Tools that only want the metadata (`rfx info`,
 `rfx info --yaml`, `rfx unpack --meta`) read this one block and nothing else.
@@ -476,7 +488,7 @@ field `codec` of `rfx.json`; a reader needs only the following.
     original written one after the other, `2 * words` bytes in all, in the blocks in
     order.
 - **Attachment** named `rfx.json` (MIME `application/json`): one JSON object
-  `{ "format": "rfx", "codec": "flac" or "raw", "version": 1, "medium": "ld", "tracks": [ ... ] }` (`medium` as in section 3, only when it is said) with
+  `{ "format": "rfx", "codec": "flac" or "raw", "version": 1, "medium": "ld", "tracks": [ ... ] }` (`medium`, `cover`, `cover_type`, `cover_url` and `link_url` as in section 3, only when they are said) with
   one entry per audio track, in order, in the schema of section 3 with the
   predictor fields (`own` ... `lam_bits`, `refs`, `weights`) zero or empty.
 - **Samples.** The samples `s` of the stream (FLAC or PCM, 16-bit signed) relate to the canonical

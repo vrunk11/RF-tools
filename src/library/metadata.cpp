@@ -25,6 +25,11 @@
 namespace rfx {
 
 namespace {
+FileCover parseCover(const QJsonObject &root);
+void putCover(std::string &out, const FileCover &c);
+} // namespace
+
+namespace {
 
 bool oneOf(const std::string &text, const char *const *values, size_t count, bool lower, std::string &out)
 {
@@ -342,6 +347,7 @@ ArchiveMeta parseMeta(const uint8_t *data, size_t size)
             parseMedium(medium.toString().toStdString(), m.medium);
         }
     }
+    m.cover = parseCover(root);
     const QJsonValue sources = field(root, "sources", true);
     if (!sources.isArray()) {
         bad("the field sources is not an array");
@@ -385,6 +391,7 @@ std::vector<uint8_t> serializeMeta(const ArchiveMeta &meta)
     if (!meta.medium.empty()) {
         out += ",\"medium\":" + jsonQuote(meta.medium);
     }
+    putCover(out, meta.cover);
     out += ",\"sources\":[";
     for (size_t i = 0; i < meta.sources.size(); ++i) {
         if (i) {
@@ -396,7 +403,7 @@ std::vector<uint8_t> serializeMeta(const ArchiveMeta &meta)
     return std::vector<uint8_t>(out.begin(), out.end());
 }
 
-std::vector<SourceMeta> parseFlacMeta(const uint8_t *data, size_t size, std::string *codecOut, std::string *mediumOut)
+std::vector<SourceMeta> parseFlacMeta(const uint8_t *data, size_t size, std::string *codecOut, std::string *mediumOut, FileCover *coverOut)
 {
     QJsonParseError err;
     const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(data), static_cast<qsizetype>(size)), &err);
@@ -420,6 +427,9 @@ std::vector<SourceMeta> parseFlacMeta(const uint8_t *data, size_t size, std::str
             parseMedium(medium.toString().toStdString(), *mediumOut);
         }
     }
+    if (coverOut) {
+        *coverOut = parseCover(root);
+    }
     const QJsonValue tracks = field(root, "tracks", true);
     if (!tracks.isArray()) {
         bad("the field tracks is not an array");
@@ -439,12 +449,13 @@ std::vector<SourceMeta> parseFlacMeta(const uint8_t *data, size_t size, std::str
     return out;
 }
 
-std::vector<uint8_t> serializeFlacMeta(const std::vector<SourceMeta> &tracks, const char *codec, const std::string &medium)
+std::vector<uint8_t> serializeFlacMeta(const std::vector<SourceMeta> &tracks, const char *codec, const std::string &medium, const FileCover &cover)
 {
     std::string out = std::string("{\"format\":\"rfx\",\"codec\":\"") + codec + "\",\"version\":1";
     if (!medium.empty()) {
         out += ",\"medium\":" + jsonQuote(medium);
     }
+    putCover(out, cover);
     out += ",\"tracks\":[";
     for (size_t i = 0; i < tracks.size(); ++i) {
         if (i) {
@@ -486,6 +497,134 @@ bool parseMedium(const std::string &text, std::string &out)
     return oneOf(t, kMedia, sizeof(kMedia) / sizeof(kMedia[0]), true, out);
 }
 
+std::string imageTypeOf(const std::vector<uint8_t> &b)
+{
+    static const uint8_t png[] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    if (b.size() >= sizeof(png) && std::equal(png, png + sizeof(png), b.begin())) {
+        return "image/png";
+    }
+    if (b.size() >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) {
+        return "image/jpeg";
+    }
+    return std::string();
+}
+
+bool validLink(const std::string &text)
+{
+    const auto starts = [&text](const char *prefix) { return text.compare(0, std::strlen(prefix), prefix) == 0 && text.size() > std::strlen(prefix); };
+    if (!starts("http://") && !starts("https://")) {
+        return false;
+    }
+    return std::none_of(text.begin(), text.end(), [](unsigned char c) { return c < 0x20 || c == 0x7F || c == ' '; });
+}
+
+namespace {
+
+// The height of a PNG or JPEG read from its header, or 0 when it cannot be found.
+uint32_t imageHeight(const std::vector<uint8_t> &b, const std::string &type)
+{
+    if (type == "image/png") {
+        // the IHDR chunk follows the 8 bytes of the signature: length, "IHDR", width, height
+        return b.size() >= 24 ? (uint32_t(b[20]) << 24 | uint32_t(b[21]) << 16 | uint32_t(b[22]) << 8 | b[23]) : 0;
+    }
+    size_t p = 2;
+    while (p + 9 < b.size()) {
+        if (b[p] != 0xFF) {
+            return 0;
+        }
+        const uint8_t marker = b[p + 1];
+        if (marker == 0xFF) {
+            ++p;
+            continue;
+        }
+        const size_t len = (size_t(b[p + 2]) << 8) | b[p + 3];
+        // the start-of-frame markers (but DHT, JPG and DAC) hold the height right after the length and the precision
+        if (marker >= 0xC0 && marker <= 0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) {
+            return (uint32_t(b[p + 5]) << 8) | b[p + 6];
+        }
+        p += 2 + len;
+    }
+    return 0;
+}
+
+} // namespace
+
+FileCover checkedCover(FileCover c)
+{
+    if (!c.image.empty()) {
+        const std::string type = imageTypeOf(c.image);
+        if (type.empty()) {
+            throw Error("the cover is not a PNG or a JPEG picture");
+        }
+        if (c.image.size() > kMaxCoverBytes) {
+            throw Error("the cover is bigger than " + std::to_string(kMaxCoverBytes) + " bytes");
+        }
+        const uint32_t height = imageHeight(c.image, type);
+        if (height == 0 || height > kMaxCoverHeight) {
+            throw Error("the cover is higher than " + std::to_string(kMaxCoverHeight) + " pixels (or its size cannot be read)");
+        }
+        c.imageType = type;
+    } else {
+        c.imageType.clear();
+    }
+    if (!c.linkUrl.empty() && !validLink(c.linkUrl)) {
+        throw Error("the link is not a web address (http:// or https://)");
+    }
+    if (c.imageUrl.find_first_of("\r\n") != std::string::npos) {
+        throw Error("the address of the cover is on more than one line");
+    }
+    const bool web = c.imageUrl.compare(0, 7, "http://") == 0 || c.imageUrl.compare(0, 8, "https://") == 0;
+    if (web && !validLink(c.imageUrl)) {
+        throw Error("the address of the cover is not valid");
+    }
+    return c;
+}
+
+namespace {
+
+// The cover of the root of the document (the fields cover, cover_type, cover_url and link_url). What does not fit is left out: a reader does not refuse
+// a file for the picture of its disc.
+FileCover parseCover(const QJsonObject &root)
+{
+    FileCover c;
+    const QJsonValue image = field(root, "cover", false);
+    if (image.isString()) {
+        const QByteArray raw = QByteArray::fromBase64(image.toString().toLatin1());
+        c.image.assign(raw.begin(), raw.end());
+        c.imageType = imageTypeOf(c.image);
+        if (c.imageType.empty() || c.image.size() > kMaxCoverBytes) {
+            c.image.clear();
+            c.imageType.clear();
+        }
+    }
+    const QJsonValue url = field(root, "cover_url", false);
+    if (url.isString() && url.toString().indexOf(QLatin1Char('\n')) < 0) {
+        c.imageUrl = url.toString().toStdString();
+    }
+    const QJsonValue link = field(root, "link_url", false);
+    if (link.isString() && validLink(link.toString().toStdString())) {
+        c.linkUrl = link.toString().toStdString();
+    }
+    return c;
+}
+
+// Written only when there is one, so that a file without them is the same bytes as before.
+void putCover(std::string &out, const FileCover &c)
+{
+    if (!c.image.empty()) {
+        const QByteArray b64 = QByteArray(reinterpret_cast<const char *>(c.image.data()), static_cast<qsizetype>(c.image.size())).toBase64();
+        out += ",\"cover_type\":" + jsonQuote(c.imageType) + ",\"cover\":\"" + std::string(b64.constData(), static_cast<size_t>(b64.size())) + "\"";
+    }
+    if (!c.imageUrl.empty()) {
+        out += ",\"cover_url\":" + jsonQuote(c.imageUrl);
+    }
+    if (!c.linkUrl.empty()) {
+        out += ",\"link_url\":" + jsonQuote(c.linkUrl);
+    }
+}
+
+} // namespace
+
 std::string mediumName(const std::string &medium)
 {
     std::string out;
@@ -526,6 +665,35 @@ bool parseSignal(const std::string &text, std::string &out)
         }
     }
     return oneOf(t, kSignals, sizeof(kSignals) / sizeof(kSignals[0]), true, out);
+}
+
+std::string describeCover(const FileCover &c)
+{
+    std::string out;
+    if (!c.image.empty()) {
+        out += "  cover: " + c.imageType + ", " + std::to_string(c.image.size()) + " bytes\n";
+    }
+    if (!c.imageUrl.empty()) {
+        out += "  cover url: " + c.imageUrl + "\n";
+    }
+    if (!c.linkUrl.empty()) {
+        out += "  link: " + c.linkUrl + "\n";
+    }
+    return out;
+}
+
+void putCoverYaml(Node &doc, const FileCover &c)
+{
+    if (!c.image.empty()) {
+        doc.set("cover_type", Node::string(c.imageType));
+        doc.set("cover_bytes", Node::unsignedInteger(c.image.size()));
+    }
+    if (!c.imageUrl.empty()) {
+        doc.set("cover_url", Node::string(c.imageUrl));
+    }
+    if (!c.linkUrl.empty()) {
+        doc.set("link_url", Node::string(c.linkUrl));
+    }
 }
 
 std::string describeInfo(const SourceMeta &sm)

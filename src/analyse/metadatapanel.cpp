@@ -11,6 +11,7 @@
 #include "metadatapanel.h"
 
 #include "format.h"
+#include "coverwidget.h"
 #include "session.h"
 
 #include <QFileInfo>
@@ -241,6 +242,36 @@ void MetadataPanel::rebuild()
     if (!m_session->inArchive(k)) {
         sections[0].rows.remove(2, 2);
         sections.removeLast();
+    }
+
+    // The cover of the file, when it says one: the picture (a click opens the link), and the addresses.
+    const rfx::FileCover cover = m_session->coverOf(k);
+    if (cover.any()) {
+        QFont coverFont = font();
+        coverFont.setBold(true);
+        auto *top = new QTreeWidgetItem(this, {tr("Cover")});
+        top->setFont(0, coverFont);
+        top->setSizeHint(0, QSize(0, 24));
+        auto *view = new CoverWidget(this);
+        view->setRoom(QSize(std::max(100, viewport()->width() - 16), 150));
+        view->setContent(QByteArray(reinterpret_cast<const char *>(cover.image.data()), static_cast<qsizetype>(cover.image.size())), QString::fromStdString(cover.imageUrl),
+                         QString::fromStdString(cover.linkUrl), m_session->sourcePath(k));
+        if (!view->isHidden() || view->hasPicture()) {
+            auto *item = new QTreeWidgetItem(top);
+            item->setSizeHint(0, QSize(0, std::max(24, view->sizeHint().height() + 8)));
+            setItemWidget(item, 0, view);
+        } else {
+            delete view;
+        }
+        for (const Row &r : QVector<Row>{{tr("Picture at"), QString::fromStdString(cover.imageUrl)}, {tr("Link"), QString::fromStdString(cover.linkUrl)}}) {
+            if (r.value.isEmpty()) {
+                continue;
+            }
+            auto *item = new QTreeWidgetItem(top);
+            item->setSizeHint(0, QSize(0, FieldWidget::heightFor(1)));
+            setItemWidget(item, 0, new FieldWidget(r.key, r.value, this));
+        }
+        top->setExpanded(m_expanded.value(tr("Cover"), true));
     }
 
     QFont bold = font();

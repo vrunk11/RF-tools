@@ -129,7 +129,7 @@ bool isFlacArchive(const QString &path)
     return head.contains("matroska");
 }
 
-std::vector<SourceMeta> readFlacMeta(const QString &path, std::string *codec, std::string *medium)
+std::vector<SourceMeta> readFlacMeta(const QString &path, std::string *codec, std::string *medium, FileCover *cover)
 {
     PosFile file(path, PosFile::Mode::Read);
     const ebml::Index idx = ebml::scan(file, std::nullopt);
@@ -137,7 +137,7 @@ std::vector<SourceMeta> readFlacMeta(const QString &path, std::string *codec, st
         if (a.name == kAttachmentName) {
             std::vector<uint8_t> buf(static_cast<size_t>(a.len));
             file.readAt(buf.data(), buf.size(), a.off);
-            return parseFlacMeta(buf.data(), buf.size(), codec, medium);
+            return parseFlacMeta(buf.data(), buf.size(), codec, medium, cover);
         }
     }
     throw Error(path.toStdString() + ": no rfx.json attachment (not an rfx archive)");
@@ -241,7 +241,7 @@ void packFlac(const std::vector<QString> &inputs, const QString &output, const P
         tracks.push_back(std::move(sm));
     }
     const QString json = QDir(work).filePath(QStringLiteral("rfx.json"));
-    const std::vector<uint8_t> metaBytes = serializeFlacMeta(tracks, rawPcm ? "raw" : "flac", o.medium.value_or(std::string()));
+    const std::vector<uint8_t> metaBytes = serializeFlacMeta(tracks, rawPcm ? "raw" : "flac", o.medium.value_or(std::string()), o.cover.value_or(FileCover()));
     writeText(json, std::string(metaBytes.begin(), metaBytes.end()));
     const QString tmp = withExtension(output, QStringLiteral("rfx-tmp"));
     QStringList args = {"-v", "error", "-y"};
@@ -288,9 +288,11 @@ std::string flacInfo(const QString &path)
 {
     std::string codec;
     std::string medium;
-    const std::vector<SourceMeta> tracks = readFlacMeta(path, &codec, &medium);
+    FileCover cover;
+    const std::vector<SourceMeta> tracks = readFlacMeta(path, &codec, &medium, &cover);
     std::string out = QString::asprintf("%s: %zu tracks, %s\n", path.toStdString().c_str(), tracks.size(), codec == "raw" ? "raw PCM" : "FLAC").toStdString();
     out += "  source: " + mediumName(medium) + "\n";
+    out += describeCover(cover);
     for (size_t k = 0; k < tracks.size(); ++k) {
         const SourceMeta &sm = tracks[k];
         out += QString::asprintf("  %zu: %s  %llu bytes  %llu samples at %s Hz  format %s\n", k, sm.name.c_str(), static_cast<unsigned long long>(sm.size),
@@ -313,7 +315,8 @@ std::string flacYaml(const QString &path)
 {
     std::string codec;
     std::string medium;
-    const std::vector<SourceMeta> tracks = readFlacMeta(path, &codec, &medium);
+    FileCover cover;
+    const std::vector<SourceMeta> tracks = readFlacMeta(path, &codec, &medium, &cover);
     Node list = Node::array();
     for (size_t k = 0; k < tracks.size(); ++k) {
         const SourceMeta &sm = tracks[k];
@@ -372,6 +375,7 @@ std::string flacYaml(const QString &path)
     if (!medium.empty()) {
         doc.set("medium", Node::string(medium));
     }
+    putCoverYaml(doc, cover);
     doc.set("tracks", list);
     std::string out;
     doc.writeYaml(0, out);
@@ -483,6 +487,7 @@ void assembleStored(const std::vector<QString> &archives, const std::vector<Pick
         bool stored = false;
         std::string codecName;
         std::string medium;
+        FileCover cover;
         std::vector<SourceMeta> tracks;
     };
     std::vector<Source> sources;
@@ -490,11 +495,12 @@ void assembleStored(const std::vector<QString> &archives, const std::vector<Pick
         Source s;
         s.stored = isFlacArchive(a);
         if (s.stored) {
-            s.tracks = readFlacMeta(a, &s.codecName, &s.medium);
+            s.tracks = readFlacMeta(a, &s.codecName, &s.medium, &s.cover);
         } else {
             const Archive opened(a);
             s.tracks = opened.meta().sources;
             s.medium = opened.meta().medium;
+            s.cover = opened.meta().cover;
         }
         sources.push_back(std::move(s));
     }
@@ -511,6 +517,21 @@ void assembleStored(const std::vector<QString> &archives, const std::vector<Pick
             }
         }
         medium = mergedMedium(said);
+    }
+    // The cover: what is asked; else that of the one file the tracks come from.
+    FileCover cover;
+    if (o.cover) {
+        cover = *o.cover;
+    } else {
+        std::set<size_t> from;
+        for (const Pick &p : picks) {
+            if (p.fromArchive && p.arch < sources.size()) {
+                from.insert(p.arch);
+            }
+        }
+        if (from.size() == 1) {
+            cover = sources[*from.begin()].cover;
+        }
     }
     // Tracks of files of the variant that is asked for, and nothing else: the streams are copied as they are (no decoding, no encoding), and
     // only the description of the tracks (rfx.json) is written again, with what the picks change (name, note, files, bits).
@@ -582,7 +603,7 @@ void assembleStored(const std::vector<QString> &archives, const std::vector<Pick
                 ~Remove() { QDir(dir).removeRecursively(); }
             } remove{dir};
             const QString json = QDir(dir).filePath(QStringLiteral("rfx.json"));
-            const std::vector<uint8_t> metaBytes = serializeFlacMeta(tracks, wanted, medium);
+            const std::vector<uint8_t> metaBytes = serializeFlacMeta(tracks, wanted, medium, cover);
             writeText(json, std::string(metaBytes.begin(), metaBytes.end()));
             args << "-attach" << json << "-metadata:s:t:0" << "mimetype=application/json" << "-metadata:s:t:0" << "filename=rfx.json" << "-f" << "matroska" << tmp;
             std::fprintf(stderr, "%zu track(s) copied as they are, no decoding and no encoding\n", tracks.size());
@@ -669,6 +690,7 @@ void assembleStored(const std::vector<QString> &archives, const std::vector<Pick
     }
     PackOptions options = o;
     options.medium = medium;
+    options.cover = cover;
     options.order = OrderMode::Given;
     // The tracks come out under the names they had, whatever their extensions: the format is given, when it is one for all.
     options.format = same && !format.empty() ? format : "auto";

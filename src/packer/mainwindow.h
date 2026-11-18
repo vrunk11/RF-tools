@@ -19,6 +19,7 @@
 
 class AppearanceMenus;
 class QComboBox;
+class CoverWidget;
 class QDoubleSpinBox;
 class QSpinBox;
 class QLabel;
@@ -61,6 +62,10 @@ public:
     // for another source, no (and why).
     bool laserdiscWork();
     void syncSource();
+    // The cover block shows what the list says of the cover; a change in it goes to the list.
+    void syncCover();
+    void pickCover();
+    void editCoverAddresses();
     // Check the tracks of the opened file (only: the track of the file with that number) against the checksums it keeps, by decoding them. Says what it
     // found, unless quiet; true when all is as packed.
     bool verify(std::optional<size_t> only, bool quiet = false);
@@ -118,6 +123,12 @@ private:
     // What is said of the disc and the signal, for the track picked.
     QComboBox *m_standard = nullptr;
     QComboBox *m_source = nullptr;
+    // The cover of the whole file: the picture, where it is when it is not in the file, and the link that opens from it.
+    CoverWidget *m_coverView = nullptr;
+    QPushButton *m_coverPick = nullptr;
+    QPushButton *m_coverClear = nullptr;
+    QLineEdit *m_coverUrl = nullptr;
+    QLineEdit *m_linkUrl = nullptr;
     // The person said to read a capture whose source is not said as a LaserDisc one, while this list is open (nothing is written in the file for it).
     bool m_assumeLaserdisc = false;
     QLineEdit *m_reference = nullptr;

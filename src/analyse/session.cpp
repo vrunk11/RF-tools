@@ -1461,6 +1461,14 @@ std::string Session::mediumOf(int k) const
     return m_sources[static_cast<size_t>(m_tracks[static_cast<size_t>(k)].source)].reader->meta().medium;
 }
 
+rfx::FileCover Session::coverOf(int k) const
+{
+    if (k < 0 || k >= trackCount()) {
+        return rfx::FileCover();
+    }
+    return m_sources[static_cast<size_t>(m_tracks[static_cast<size_t>(k)].source)].reader->meta().cover;
+}
+
 std::vector<std::pair<int, QString>> Session::takeStandardDoubts()
 {
     std::lock_guard<std::mutex> lock(m_doubtMutex);

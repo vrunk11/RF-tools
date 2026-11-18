@@ -23,6 +23,7 @@
 #include "spectrumview.h"
 #include "statspanel.h"
 #include "theme.h"
+#include "trackeditdialog.h"
 #include "tracklist.h"
 #include "waveformview.h"
 
@@ -40,6 +41,9 @@
 #include <QDoubleSpinBox>
 #include <QDir>
 #include <QDialogButtonBox>
+#include <QLineEdit>
+#include <QBuffer>
+#include <QImage>
 #include <QMessageBox>
 #include <QElapsedTimer>
 #include <QFile>
@@ -160,6 +164,7 @@ private slots:
     void alignsASubsetOfTheTracks();
     void speedFromTheRf();
     void showsTheSidecarOfACapture();
+    void showsTheCoverOfTheDisc();
 
 private:
     QTemporaryDir m_dir;
@@ -1196,6 +1201,73 @@ void AnalyseGuiTests::showsTheSidecarOfACapture()
     // The sections of the yaml hold its rows, without the ones the Capture section already says.
     QCOMPARE(panel->topLevelItem(3)->childCount(), 3);
     QCOMPARE(panel->topLevelItem(4)->childCount(), 1);
+}
+
+// The cover of the disc is in the metadata panel (the picture, where it is, the link), in the box that edits the track, and kept when the file is
+// written again by an edit of the track.
+void AnalyseGuiTests::showsTheCoverOfTheDisc()
+{
+    // (a real picture, so that the panel has one to show)
+    QImage picture(40, 30, QImage::Format_RGB32);
+    picture.fill(Qt::darkCyan);
+    QByteArray pngData;
+    {
+        QBuffer buffer(&pngData);
+        buffer.open(QIODevice::WriteOnly);
+        QVERIFY(picture.save(&buffer, "PNG"));
+    }
+    const std::vector<uint8_t> png(pngData.begin(), pngData.end());
+    rfx::PackOptions pack;
+    pack.threads = 2;
+    pack.medium = std::string("ld");
+    pack.order = rfx::OrderMode::Given;
+    pack.segment = 65536;
+    pack.rateMhz = 40.0;
+    rfx::FileCover cover;
+    cover.image = png;
+    cover.imageUrl = "covers/a.jpg";
+    cover.linkUrl = "https://example.com/disc";
+    pack.cover = rfx::checkedCover(cover);
+    const rfx::FileCover wanted = *pack.cover;
+    const QString file = m_dir.filePath("covered-view.rfx");
+    rfx::packCaptures({m_dir.filePath("a.ddd.s16")}, file, pack);
+    const QString plain = m_dir.filePath("plain-view.rfx");
+    pack.cover.reset();
+    rfx::packCaptures({m_dir.filePath("a.ddd.s16")}, plain, pack);
+
+    MainWindow w;
+    w.resize(1100, 800);
+    QVERIFY(w.openFile(file));
+    w.show();
+    auto *session = w.findChild<Session *>();
+    QVERIFY(session);
+    QVERIFY(session->coverOf(0) == wanted);
+    auto *panel = w.findChild<MetadataPanel *>("metadataPanel");
+    QVERIFY(panel);
+    QCOMPARE(panel->topLevelItem(0)->text(0), QStringLiteral("Cover"));
+    QCOMPARE(panel->topLevelItem(1)->text(0), QStringLiteral("File"));
+    // (the picture, and the two addresses)
+    QCOMPARE(panel->topLevelItem(0)->childCount(), 3);
+
+    // A file with no cover has no such section
+    MainWindow other;
+    QVERIFY(other.openFile(plain));
+    auto *otherPanel = other.findChild<MetadataPanel *>("metadataPanel");
+    QCOMPARE(otherPanel->topLevelItem(0)->text(0), QStringLiteral("File"));
+    QVERIFY(!other.findChild<Session *>()->coverOf(0).any());
+
+    // The box that edits the track starts from the cover, says nothing changed until it does, and gives the cover when it was
+    TrackEditDialog dialog(session->track(0), session->mediumOf(0), session->coverOf(0));
+    QVERIFY(!dialog.cover());
+    QVERIFY(!dialog.changed());
+    dialog.findChild<QLineEdit *>("editLinkUrl")->setText(QStringLiteral("https://example.org/other"));
+    QVERIFY(dialog.changed());
+    QVERIFY(dialog.cover());
+    QCOMPARE(QString::fromStdString(dialog.cover()->linkUrl), QStringLiteral("https://example.org/other"));
+    QVERIFY(dialog.cover()->image == png);
+    // (writing the file again with a change of the track that does not say the cover keeps it)
+    QVERIFY(w.rewriteTrack(0, rfx::TrackEdit{}, true));
+    QVERIFY(rfx::Archive(file).meta().cover.image == png);
 }
 
 // The speed measured from the RF: a made-up NTSC capture whose lines are 0.1% shorter than the nominal ones (a disc going 1000 ppm

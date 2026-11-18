@@ -14,6 +14,8 @@
 #include "appearancemenus.h"
 #include "capture.h"
 #include "collapse.h"
+#include "coverimage.h"
+#include "coverwidget.h"
 #include "format.h"
 #include "processdialog.h"
 #include "rfsync.h"
@@ -168,6 +170,41 @@ MainWindow::MainWindow()
         m_assumeLaserdisc = false;
         m_doc.setMedium(m_source->currentData().toString());
     });
+
+    // The cover of the whole file: the picture (kept in the file, or looked for where the file says), and the web address that opens from it.
+    m_coverView = new CoverWidget(left);
+    m_coverView->setObjectName(QStringLiteral("coverView"));
+    m_coverView->setRoom(QSize(260, 150));
+    leftLayout->addWidget(m_coverView, 0, Qt::AlignHCenter);
+    auto *coverRow = new QHBoxLayout;
+    auto *coverLabel = new QLabel(tr("Cover"), left);
+    m_coverPick = new QPushButton(tr("Picture..."), left);
+    m_coverPick->setObjectName(QStringLiteral("coverPick"));
+    m_coverPick->setToolTip(tr("A picture of the disc (the sleeve, a photograph): a PNG or a JPEG of at most 800 pixels high is kept in the file; a bigger one is scaled down."));
+    m_coverClear = new QPushButton(tr("Remove"), left);
+    m_coverClear->setObjectName(QStringLiteral("coverClear"));
+    coverRow->addWidget(coverLabel);
+    coverRow->addWidget(m_coverPick, 1);
+    coverRow->addWidget(m_coverClear);
+    leftLayout->addLayout(coverRow);
+    m_coverUrl = new QLineEdit(left);
+    m_coverUrl->setObjectName(QStringLiteral("coverUrl"));
+    m_coverUrl->setPlaceholderText(tr("Where the picture is, if not in the file (a path or a web address)"));
+    m_coverUrl->setToolTip(tr("Used when the file keeps no picture. A path is relative to the folder of the .rfx file. A web address is never fetched by the programs."));
+    leftLayout->addWidget(m_coverUrl);
+    m_linkUrl = new QLineEdit(left);
+    m_linkUrl->setObjectName(QStringLiteral("linkUrl"));
+    m_linkUrl->setPlaceholderText(tr("Link opened from the picture (http:// or https://)"));
+    leftLayout->addWidget(m_linkUrl);
+    connect(m_coverPick, &QPushButton::clicked, this, &MainWindow::pickCover);
+    connect(m_coverClear, &QPushButton::clicked, this, [this] {
+        rfx::FileCover c = m_doc.cover();
+        c.image.clear();
+        c.imageType.clear();
+        m_doc.setCover(c);
+    });
+    connect(m_coverUrl, &QLineEdit::editingFinished, this, &MainWindow::editCoverAddresses);
+    connect(m_linkUrl, &QLineEdit::editingFinished, this, &MainWindow::editCoverAddresses);
 
     m_listScroll = new QScrollArea(left);
     m_listScroll->setWidgetResizable(true);
@@ -507,9 +544,63 @@ void MainWindow::syncSource()
     m_source->setCurrentIndex(std::max(0, m_source->findData(m_doc.medium())));
 }
 
+// The cover block shows what the list says of the cover.
+void MainWindow::syncCover()
+{
+    const rfx::FileCover &c = m_doc.cover();
+    const QByteArray image(reinterpret_cast<const char *>(c.image.data()), static_cast<qsizetype>(c.image.size()));
+    m_coverView->setContent(image, QString::fromStdString(c.imageUrl), QString::fromStdString(c.linkUrl), m_doc.archive());
+    for (QLineEdit *edit : {m_coverUrl, m_linkUrl}) {
+        const QSignalBlocker blocker(edit);
+        edit->setText(QString::fromStdString(edit == m_coverUrl ? c.imageUrl : c.linkUrl));
+    }
+    m_coverClear->setEnabled(!c.image.empty());
+}
+
+// A picture is chosen: scaled down to what the file keeps, and put in the list.
+void MainWindow::pickCover()
+{
+    const QString path = QFileDialog::getOpenFileName(this, tr("Picture of the disc"), QSettings().value(QStringLiteral("lastDir")).toString(),
+                                                      tr("Pictures (*.png *.jpg *.jpeg *.webp *.bmp *.gif);;All files (*)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, tr("Picture of the disc"), tr("%1 cannot be read.").arg(QDir::toNativeSeparators(path)));
+        return;
+    }
+    QByteArray cover;
+    QString type;
+    QString why;
+    if (!CoverImage::prepare(file.readAll(), cover, type, &why)) {
+        QMessageBox::warning(this, tr("Picture of the disc"), why);
+        return;
+    }
+    rfx::FileCover c = m_doc.cover();
+    c.image.assign(cover.begin(), cover.end());
+    c.imageType = type.toStdString();
+    m_doc.setCover(c);
+}
+
+// The two addresses are edited: an address that is not valid is refused, and the line goes back to what the list has.
+void MainWindow::editCoverAddresses()
+{
+    rfx::FileCover c = m_doc.cover();
+    c.imageUrl = m_coverUrl->text().trimmed().toStdString();
+    c.linkUrl = m_linkUrl->text().trimmed().toStdString();
+    try {
+        m_doc.setCover(rfx::checkedCover(c));
+    } catch (const std::exception &e) {
+        QMessageBox::warning(this, tr("Cover"), QString::fromUtf8(e.what()));
+        syncCover();
+    }
+}
+
 void MainWindow::rebuildList()
 {
     syncSource();
+    syncCover();
     while (QLayoutItem *item = m_listLayout->takeAt(0)) {
         if (QWidget *w = item->widget()) {
             w->hide();

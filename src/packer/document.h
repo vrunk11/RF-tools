@@ -80,6 +80,9 @@ public:
     // What was captured, of the whole file (rfx::kMedia: "ld", "vhs", "vhd", "cvbs"; empty when not said). Written with the file.
     QString medium() const { return m_medium; }
     void setMedium(const QString &medium);
+    // The picture of the disc and its addresses, of the whole file (rfx::FileCover). Written with the file; an empty one takes them away.
+    const rfx::FileCover &cover() const { return m_cover; }
+    void setCover(const rfx::FileCover &cover);
     void setCodec(Codec codec);
     // What the samples contain, said once for the whole list: the rate (Hz) and the bits they carry. It is read from the archive
     // that was opened and cannot be changed then; only a new list is told what its captures hold.
@@ -124,6 +127,7 @@ private:
     bool m_touched = false;
     Codec m_codec = Codec::Rfx;
     QString m_medium;
+    rfx::FileCover m_cover;
     double m_rateHz = 0.0;
     int m_bits = 0;
 };

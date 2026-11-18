@@ -698,6 +698,135 @@ void testMedium()
     }
 }
 
+// The cover of the disc is said of the whole file (a picture, where it is, and a link): written, read back to the byte, kept by what is made from one
+// file, not taken from the file that is added to another, and refused when it is not a picture of the right kind or size, or a link that is not a web
+// address. The FLAC variant keeps it in rfx.json the same way.
+void testCover()
+{
+    // (a PNG: the signature and the header chunk say the shape; a reader looks at nothing else here)
+    const auto png = [](uint32_t height) {
+        std::vector<uint8_t> b = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 3, 0};
+        for (const int shift : {24, 16, 8, 0}) {
+            b.push_back(static_cast<uint8_t>(height >> shift));
+        }
+        b.insert(b.end(), {8, 6, 0, 0, 0});
+        return b;
+    };
+    CHECK(rfx::imageTypeOf(png(100)) == "image/png");
+    CHECK(rfx::imageTypeOf({0xFF, 0xD8, 0xFF, 0xE0}) == "image/jpeg");
+    CHECK(rfx::imageTypeOf({1, 2, 3}).empty());
+    CHECK(rfx::validLink("https://example.com/a?b=c") && rfx::validLink("http://x"));
+    CHECK(!rfx::validLink("ftp://x") && !rfx::validLink("https://") && !rfx::validLink("https://a b") && !rfx::validLink("javascript:alert(1)"));
+    const auto refused = [](rfx::FileCover c) {
+        try {
+            rfx::checkedCover(std::move(c));
+        } catch (const rfx::Error &) {
+            return true;
+        }
+        return false;
+    };
+    rfx::FileCover good;
+    good.image = png(800);
+    good.imageUrl = "covers/side-a.jpg";
+    good.linkUrl = "https://example.com/disc";
+    CHECK(!refused(good) && rfx::checkedCover(good).imageType == "image/png");
+    rfx::FileCover tall = good;
+    tall.image = png(801);
+    CHECK(refused(tall));
+    rfx::FileCover notPicture = good;
+    notPicture.image = {'h', 'e', 'l', 'l', 'o'};
+    CHECK(refused(notPicture));
+    rfx::FileCover badLink = good;
+    badLink.linkUrl = "file:///etc/passwd";
+    CHECK(refused(badLink));
+    rfx::FileCover heavy = good;
+    heavy.image = png(10);
+    heavy.image.resize(rfx::kMaxCoverBytes + 1);
+    CHECK(refused(heavy));
+    good = rfx::checkedCover(good);
+
+    QTemporaryDir dir;
+    const size_t samples = 1500000;
+    writeFile(dir.filePath("a.ddd.s16"), duplicatorCapture(samples, 0, 1));
+    writeFile(dir.filePath("b.ddd.s16"), duplicatorCapture(samples, 5, 2));
+    rfx::PackOptions with = testOptions();
+    with.cover = good;
+    const QString covered = dir.filePath("covered.rfx");
+    const QString plain = dir.filePath("plain.rfx");
+    rfx::packCaptures({dir.filePath("a.ddd.s16")}, covered, with);
+    rfx::packCaptures({dir.filePath("b.ddd.s16")}, plain, testOptions());
+    CHECK(rfx::Archive(covered).meta().cover == good);
+    CHECK(!rfx::Archive(plain).meta().cover.any());
+    CHECK(rfx::archiveInfo(covered).find("cover: image/png") != std::string::npos);
+    CHECK(rfx::archiveInfo(covered).find("link: https://example.com/disc") != std::string::npos);
+    CHECK(rfx::archiveYaml(covered).find("link_url") != std::string::npos);
+    CHECK(rfx::archiveYaml(plain).find("cover") == std::string::npos);
+    // (a file without a cover is the same bytes as before: nothing is written for it)
+    {
+        const std::vector<uint8_t> bytes = rfx::serializeMeta(rfx::Archive(plain).meta());
+        CHECK(std::string(bytes.begin(), bytes.end()).find("cover") == std::string::npos);
+    }
+
+    // what is made from one file keeps its cover; from two, none (the cover of the file that is added is not taken); said again, it is replaced or taken away
+    const auto coverOf = [](const QString &file) { return rfx::Archive(file).meta().cover; };
+    rfx::assembleArchives({covered}, rfx::pickAll({covered}), dir.filePath("again.rfx"), testOptions(), std::nullopt);
+    CHECK(coverOf(dir.filePath("again.rfx")) == good);
+    rfx::assembleArchives({covered, plain}, rfx::pickAll({covered, plain}), dir.filePath("both.rfx"), testOptions(), std::nullopt);
+    CHECK(!coverOf(dir.filePath("both.rfx")).any());
+    rfx::PackOptions linkOnly = testOptions();
+    linkOnly.cover = rfx::FileCover();
+    linkOnly.cover->linkUrl = "https://example.org/";
+    rfx::assembleArchives({covered}, rfx::pickAll({covered}), dir.filePath("link.rfx"), linkOnly, std::nullopt);
+    CHECK(coverOf(dir.filePath("link.rfx")).linkUrl == "https://example.org/" && coverOf(dir.filePath("link.rfx")).image.empty());
+    CHECK(rfx::Archive(dir.filePath("link.rfx")).meta().sources.size() == 1);
+    // coded again against the file (what rf-requantize does): the cover stays
+    rfx::packCapturesLike({dir.filePath("b.ddd.s16")}, covered, {0}, dir.filePath("like.rfx"), testOptions(), std::nullopt);
+    CHECK(coverOf(dir.filePath("like.rfx")) == good);
+
+    // the command line: --cover reads a file, tag changes the field it is given and leaves the others, an empty value takes it away
+    const auto run = [](const QStringList &args, QString *out = nullptr) {
+        QProcess p;
+        p.start(QStringLiteral(RFX_PROGRAM), args);
+        p.waitForFinished(120000);
+        if (out) {
+            *out = QString::fromUtf8(p.readAllStandardOutput());
+        }
+        return p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
+    };
+    const std::vector<uint8_t> small = png(500);
+    QFile pngFile(dir.filePath("cover.png"));
+    CHECK(pngFile.open(QIODevice::WriteOnly));
+    pngFile.write(reinterpret_cast<const char *>(small.data()), static_cast<qint64>(small.size()));
+    pngFile.close();
+    const QString tagged = dir.filePath("tagged.rfx");
+    CHECK(run({QStringLiteral("tag"), QStringLiteral("-o"), tagged, QStringLiteral("--cover"), pngFile.fileName(), QStringLiteral("--link"), QStringLiteral("https://example.com/x"), plain}) == 0);
+    CHECK(coverOf(tagged).image == small && coverOf(tagged).linkUrl == "https://example.com/x");
+    const QString onlyUrl = dir.filePath("only-url.rfx");
+    CHECK(run({QStringLiteral("tag"), QStringLiteral("-o"), onlyUrl, QStringLiteral("--cover-url"), QStringLiteral("covers/a.jpg"), tagged}) == 0);
+    CHECK(coverOf(onlyUrl).image == small && coverOf(onlyUrl).imageUrl == "covers/a.jpg" && coverOf(onlyUrl).linkUrl == "https://example.com/x");
+    const QString cleared = dir.filePath("cleared.rfx");
+    CHECK(run({QStringLiteral("tag"), QStringLiteral("-o"), cleared, QStringLiteral("--cover"), QString(), QStringLiteral("--link"), QString(), onlyUrl}) == 0);
+    CHECK(coverOf(cleared).image.empty() && coverOf(cleared).linkUrl.empty() && coverOf(cleared).imageUrl == "covers/a.jpg");
+    CHECK(run({QStringLiteral("tag"), QStringLiteral("-o"), dir.filePath("bad.rfx"), QStringLiteral("--link"), QStringLiteral("ftp://x"), plain}) == 2);
+    CHECK(run({QStringLiteral("tag"), QStringLiteral("-o"), dir.filePath("bad.rfx"), QStringLiteral("--cover"), dir.filePath("a.ddd.s16"), plain}) == 2);
+    CHECK(!QFileInfo::exists(dir.filePath("bad.rfx")));
+    CHECK(run({QStringLiteral("check"), tagged}) == 0);
+
+    // the FLAC variant keeps it in rfx.json, and what is made from it keeps it
+    const QString flac = dir.filePath("covered-flac.rfx");
+    rfx::PackOptions flacOptions = testOptions();
+    flacOptions.cover = good;
+    rfx::packFlac({dir.filePath("a.ddd.s16")}, flac, flacOptions, rfx::StoredCodec::Raw);
+    rfx::FileCover fromFlac;
+    rfx::readFlacMeta(flac, nullptr, nullptr, &fromFlac);
+    CHECK(fromFlac == good);
+    CHECK(rfx::flacInfo(flac).find("link: https://example.com/disc") != std::string::npos);
+    rfx::assembleArchives({flac}, rfx::pickAll({flac}), dir.filePath("flac-copy.rfx"), testOptions(), std::nullopt);
+    rfx::FileCover copied;
+    rfx::readFlacMeta(dir.filePath("flac-copy.rfx"), nullptr, nullptr, &copied);
+    CHECK(copied == good);
+}
+
 int main()
 
 {
@@ -709,6 +838,7 @@ int main()
     testSystemOfStandard();
     testCommandLine();
     testMedium();
+    testCover();
     if (failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

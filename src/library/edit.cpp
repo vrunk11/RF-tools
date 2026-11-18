@@ -99,6 +99,16 @@ void assembleArchives(const std::vector<QString> &archives, const std::vector<Pi
         }
         o.medium = mergedMedium(said);
     }
+    // The cover: what is asked; else the cover of the one archive the tracks come from (the cover of a file that is added to another is not taken).
+    if (!o.cover) {
+        std::set<size_t> from;
+        for (const Pick &p : picks) {
+            if (p.fromArchive && p.arch < opened.size()) {
+                from.insert(p.arch);
+            }
+        }
+        o.cover = from.size() == 1 ? opened[*from.begin()]->meta().cover : FileCover();
+    }
     o.order = OrderMode::Given;
     o.format = "auto";
     const size_t segment = opened.empty() ? o.segment : opened.front()->meta().segment;
@@ -194,6 +204,7 @@ void assembleArchives(const std::vector<QString> &archives, const std::vector<Pi
             ArchiveMeta meta;
             meta.segment = segment;
             meta.medium = o.medium.value_or(std::string());
+            meta.cover = o.cover.value_or(FileCover());
             std::set<std::string> names;
             for (size_t k = 0; k < specs.size(); ++k) {
                 SourceMeta m = *specs[k].carry;

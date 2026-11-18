@@ -1846,22 +1846,22 @@ void MainWindow::editTrack()
         QMessageBox::information(this, tr("Edit"), tr("A capture on its own keeps no metadata: nothing can be said of it. Pack it in an .rfx file (rf-packer) first."));
         return;
     }
-    TrackEditDialog dialog(m_session->track(k), m_session->mediumOf(k), this);
+    TrackEditDialog dialog(m_session->track(k), m_session->mediumOf(k), m_session->coverOf(k), this);
     if (dialog.exec() != QDialog::Accepted || !dialog.changed()) {
         return;
     }
-    rewriteTrack(k, dialog.edit(), false, dialog.medium());
+    rewriteTrack(k, dialog.edit(), false, dialog.medium(), dialog.cover());
 }
 
-bool MainWindow::rewriteTrack(int k, const rfx::TrackEdit &edit, bool quiet, std::optional<std::string> medium)
+bool MainWindow::rewriteTrack(int k, const rfx::TrackEdit &edit, bool quiet, std::optional<std::string> medium, std::optional<rfx::FileCover> cover)
 {
     if (!m_session->isOpen() || k < 0 || k >= m_session->trackCount() || !m_session->inArchive(k)) {
         return false;
     }
-    return rewriteFile(m_session->sourcePath(k), {{m_session->localTrack(k), edit}}, quiet, medium);
+    return rewriteFile(m_session->sourcePath(k), {{m_session->localTrack(k), edit}}, quiet, medium, std::move(cover));
 }
 
-bool MainWindow::rewriteFile(const QString &path, const std::map<size_t, rfx::TrackEdit> &edits, bool quiet, std::optional<std::string> medium)
+bool MainWindow::rewriteFile(const QString &path, const std::map<size_t, rfx::TrackEdit> &edits, bool quiet, std::optional<std::string> medium, std::optional<rfx::FileCover> cover)
 {
     if (!m_session->isOpen()) {
         return false;
@@ -1880,7 +1880,7 @@ bool MainWindow::rewriteFile(const QString &path, const std::map<size_t, rfx::Tr
     const QString aside = info.dir().filePath(info.completeBaseName() + QStringLiteral(".edit.rfx"));
     auto done = std::make_shared<std::atomic<bool>>(false);
     auto error = std::make_shared<QString>();
-    std::thread worker([path, aside, edits, medium, done, error] {
+    std::thread worker([path, aside, edits, medium, cover, done, error] {
         try {
             std::vector<rfx::Pick> picks = rfx::pickAll({path});
             for (const auto &change : edits) {
@@ -1892,6 +1892,9 @@ bool MainWindow::rewriteFile(const QString &path, const std::map<size_t, rfx::Tr
             rfx::PackOptions options;
             options.order = rfx::OrderMode::Given;
             options.medium = medium;
+            if (cover) {
+                options.cover = rfx::checkedCover(*cover);   // (an address that is not valid stops the writing, with the reason)
+            }
             rfx::assembleArchives({path}, picks, aside, options, std::nullopt);
         } catch (const std::exception &e) {
             *error = QString::fromUtf8(e.what());

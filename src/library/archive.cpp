@@ -198,6 +198,7 @@ std::string archiveInfo(const QString &path)
     const ArchiveMeta &m = a.meta();
     std::string out = format("%s: %zu tracks, segments of %zu samples\n", path.toStdString().c_str(), m.sources.size(), m.segment);
     out += "  source: " + mediumName(m.medium) + "\n";
+    out += describeCover(m.cover);
     for (size_t k = 0; k < m.sources.size(); ++k) {
         const SourceMeta &sm = m.sources[k];
         const uint64_t packed = a.packedBytes(k);
@@ -332,6 +333,7 @@ std::string archiveYaml(const QString &path)
     if (!m.medium.empty()) {
         doc.set("medium", Node::string(m.medium));
     }
+    putCoverYaml(doc, m.cover);
     doc.set("tracks", tracks);
     std::string out;
     doc.writeYaml(0, out);

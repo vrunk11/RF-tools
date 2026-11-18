@@ -46,6 +46,7 @@ rfx pack --keep-tbc-curve -o disc.rfx a.ddd.s16 b.ddd.s16  # keep the TBC curve 
 rfx tbc-curve disc.rfx                                 # the same for a file that is made: worked out from the RF, added at its end
 rfx merge -o all.rfx a.rfx:0,2 b.rfx                   # some tracks of a file only (file.rfx:0,2; none listed: all), copied as they are
 rfx tag disc.rfx -o said.rfx --source ld                  # what was captured, of the whole file: ld, vhs, vhd, cvbs (the TBC curve is for LaserDisc captures; --ld treats a capture whose source is not said as one)
+rfx tag disc.rfx -o said.rfx --cover sleeve.jpg --link https://example.com/disc   # the picture of the disc (PNG or JPEG, scaled by the caller to 800 px high at most) and the page that opens from it; --cover-url says where the picture is instead of keeping it, an empty value takes one away
 rfx check disc.rfx other.rfx                           # the integrity of the files: every track against its SHA-256 (nothing is written)
 ```
 

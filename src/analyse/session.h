@@ -176,6 +176,8 @@ public:
     std::vector<std::pair<int, QString>> takeStandardDoubts();
     // What was captured, of the file of the track (rfx::kMedia; empty when not said or for a capture on its own).
     std::string mediumOf(int k) const;
+    // The cover of the file the track is in (empty when it says none, and for a raw capture).
+    rfx::FileCover coverOf(int k) const;
     // Asked before the work of a TBC curve (and what is made from it) is started for a track: when it answers false the work is not done. The window
     // asks whether to treat the capture as a LaserDisc, as that work is for LaserDisc captures.
     void setLaserdiscGate(std::function<bool(int)> gate) { m_gate = std::move(gate); }

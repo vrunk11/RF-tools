@@ -150,6 +150,12 @@ QByteArray jobToJson(const Job &job)
     if (job.options.medium) {
         opt["medium"] = QString::fromStdString(*job.options.medium);
     }
+    if (job.options.cover) {
+        const rfx::FileCover &c = *job.options.cover;
+        opt["cover"] = QString::fromLatin1(QByteArray(reinterpret_cast<const char *>(c.image.data()), static_cast<qsizetype>(c.image.size())).toBase64());
+        opt["cover_url"] = QString::fromStdString(c.imageUrl);
+        opt["link_url"] = QString::fromStdString(c.linkUrl);
+    }
     opt["rate_mhz"] = job.options.rateMhz;
     opt["device"] = job.options.device == rfx::Device::Gpu ? "gpu" : "cpu";
     opt["threads"] = static_cast<double>(job.options.threads);
@@ -234,6 +240,14 @@ Job jobFromJson(const QByteArray &json)
     job.options.assumeLaserdisc = opt["assume_ld"].toBool(false);
     if (opt.contains("medium")) {
         job.options.medium = opt["medium"].toString().toStdString();
+    }
+    if (opt.contains("cover_url") || opt.contains("link_url") || opt.contains("cover")) {
+        rfx::FileCover c;
+        const QByteArray image = QByteArray::fromBase64(opt["cover"].toString().toLatin1());
+        c.image.assign(image.begin(), image.end());
+        c.imageUrl = opt["cover_url"].toString().toStdString();
+        c.linkUrl = opt["link_url"].toString().toStdString();
+        job.options.cover = rfx::checkedCover(std::move(c));
     }
     job.options.rateMhz = opt["rate_mhz"].toDouble(75.0);
     job.options.device = opt["device"].toString() == QLatin1String("gpu") ? rfx::Device::Gpu : rfx::Device::Cpu;

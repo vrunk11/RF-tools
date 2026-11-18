@@ -454,9 +454,11 @@ std::vector<RequantizeResult> runRequantize(const RequantizeJob &job)
             }
             // The variant of the input is kept: FLAC stays FLAC and raw stays raw.
             std::string stored;
+            FileCover cover;
             std::string medium;
-            readFlacMeta(job.input, &stored, &medium);
+            readFlacMeta(job.input, &stored, &medium, &cover);
             options.medium = medium;   // (what was captured is said of the file, and stays)
+            options.cover = cover;
             packFlac(inputs, job.output, options, stored == "raw" ? StoredCodec::Raw : StoredCodec::Flac);
         } else {
             std::vector<size_t> places;

@@ -128,6 +128,70 @@ QString readMedium(const QCommandLineParser &parser, rfx::PackOptions &out)
     return QString();
 }
 
+// The picture of the disc and its addresses, of the whole file (--cover, --cover-url, --link; see rfx::FileCover). An empty value takes one away.
+const QCommandLineOption &coverOption()
+{
+    static const QCommandLineOption option("cover", "The picture of the disc: a PNG or JPEG file (at most 800 pixels high and 1 MiB), kept in the file. An empty value takes it away.", "image");
+    return option;
+}
+
+const QCommandLineOption &coverUrlOption()
+{
+    static const QCommandLineOption option("cover-url", "Where the picture of the disc is, instead of in the file: a web address (http:// or https://) or a path relative to the file's folder. Used when the file keeps no picture; nothing is fetched by itself.", "address");
+    return option;
+}
+
+const QCommandLineOption &linkOption()
+{
+    static const QCommandLineOption option("link", "A web address (http:// or https://) that opens when the picture is clicked (the page of the disc, a database, a video).", "address");
+    return option;
+}
+
+void addCoverOptions(QCommandLineParser &parser)
+{
+    parser.addOption(coverOption());
+    parser.addOption(coverUrlOption());
+    parser.addOption(linkOption());
+}
+
+bool coverGiven(const QCommandLineParser &parser)
+{
+    return parser.isSet(coverOption()) || parser.isSet(coverUrlOption()) || parser.isSet(linkOption());
+}
+
+// What the options say, on top of `base` (what the file says now, or nothing for a new file); an empty string, or the message to give for a value that is not valid.
+QString readCover(const QCommandLineParser &parser, const rfx::FileCover &base, rfx::PackOptions &out)
+{
+    if (!coverGiven(parser)) {
+        return QString();
+    }
+    rfx::FileCover cover = base;
+    if (parser.isSet(coverOption())) {
+        cover.image.clear();
+        const QString path = parser.value(coverOption());
+        if (!path.isEmpty()) {
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly)) {
+                return QStringLiteral("--cover: cannot read %1").arg(path);
+            }
+            const QByteArray bytes = f.read(static_cast<qint64>(rfx::kMaxCoverBytes) + 1);
+            cover.image.assign(bytes.begin(), bytes.end());
+        }
+    }
+    if (parser.isSet(coverUrlOption())) {
+        cover.imageUrl = parser.value(coverUrlOption()).toStdString();
+    }
+    if (parser.isSet(linkOption())) {
+        cover.linkUrl = parser.value(linkOption()).toStdString();
+    }
+    try {
+        out.cover = rfx::checkedCover(std::move(cover));
+    } catch (const rfx::Error &e) {
+        return QString::fromStdString(e.what());
+    }
+    return QString();
+}
+
 int runKeepPass0(const QStringList &args)
 {
     QCommandLineParser parser;
@@ -377,6 +441,7 @@ int runPack(const QStringList &args)
     }
     parser.addOption(sourceOption());
     parser.addOption(assumeLaserdiscOption());
+    addCoverOptions(parser);
     parser.addPositionalArgument("captures", "The captures to pack.", "<capture>...");
     parser.process(args);
     if (parser.positionalArguments().isEmpty()) {
@@ -411,6 +476,9 @@ int runPack(const QStringList &args)
     options.pal = parser.isSet(palOption);
     options.keepPass0 = parser.isSet(keepPass0);
     if (const QString bad = readMedium(parser, options); !bad.isEmpty()) {
+        return usageError(bad);
+    }
+    if (const QString bad = readCover(parser, rfx::FileCover(), options); !bad.isEmpty()) {
         return usageError(bad);
     }
     if (const QString bad = disc.read(parser, options.info); !bad.isEmpty()) {
@@ -483,6 +551,7 @@ struct WorkOptions
         }
         parser.addOption(sourceOption());
         parser.addOption(assumeLaserdiscOption());
+        addCoverOptions(parser);
     }
 
     // The options as the packer takes them; an empty string, or the message to
@@ -630,6 +699,21 @@ int runEdit(const QString &command, const QStringList &args)
     if (const QString bad = disc.read(parser, info); !bad.isEmpty()) {
         return usageError(bad);
     }
+    {
+        // A cover option changes that field only: what the file says of the others stays (the whole cover for a command that makes a new file from one).
+        rfx::FileCover base;
+        const QStringList files = parser.positionalArguments();
+        if (command == QLatin1String("tag") && !files.isEmpty()) {
+            if (rfx::isFlacArchive(files[0])) {
+                rfx::readFlacMeta(files[0], nullptr, nullptr, &base);
+            } else {
+                base = rfx::Archive(files[0]).meta().cover;
+            }
+        }
+        if (const QString badCover = readCover(parser, base, options); !badCover.isEmpty()) {
+            return usageError(badCover);
+        }
+    }
     options.info = info;
     const auto say = [&info](std::vector<rfx::Pick> &picks) {
         // (said of every track that is written; of the new captures it is also what the options say)
@@ -677,8 +761,8 @@ int runEdit(const QString &command, const QStringList &args)
         if (positional.size() != 1) {
             return usageError("tag wants one .rfx file");
         }
-        if (!info.any() && !options.medium) {
-            return usageError("tag wants something to say: --source, --standard, --reference, --copy, --capture-number, --face or --signal");
+        if (!info.any() && !options.medium && !options.cover) {
+            return usageError("tag wants something to say: --source, --standard, --reference, --copy, --capture-number, --face, --signal, --cover, --cover-url or --link");
         }
         std::vector<size_t> which;
         if (!trackList(parser, changed, which, error)) {

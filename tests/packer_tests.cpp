@@ -118,6 +118,7 @@ private slots:
     void mergesFilesWithoutCodingAgain();
     void saysWhatTheDiscIs();
     void choosesWhatWasCaptured();
+    void keepsTheCoverOfTheDisc();
     void checksTheTracksAgainstTheirChecksums();
     void panelOpensAndCloses();
 
@@ -425,6 +426,68 @@ void PackerTests::choosesWhatWasCaptured()
     QVERIFY(w.openArchive(tape));
     combo->setCurrentIndex(combo->findData(QStringLiteral("cvbs")));
     QVERIFY(w.findChild<QLabel *>("summary") != nullptr);
+}
+
+// The cover of the whole file: the window shows what the file says (the picture, where it is, the link), the addresses are edited there (an address
+// that is not valid is refused), and what is in the list is written with the file; a file opened keeps its cover when the list is written again.
+void PackerTests::keepsTheCoverOfTheDisc()
+{
+    // (the header of a PNG of 300 pixels high: enough for the file to keep it and for a reader to say what it is)
+    const std::vector<uint8_t> png = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 1, 0, 0, 0, 1, 44, 8, 6, 0, 0, 0};
+    rfx::PackOptions o = options();
+    rfx::FileCover cover;
+    cover.image = png;
+    cover.linkUrl = "https://example.com/disc";
+    o.cover = rfx::checkedCover(cover);
+    const QString covered = m_dir.filePath("covered.rfx");
+    rfx::assembleArchives({m_archive}, rfx::pickAll({m_archive}), covered, o, std::nullopt);
+    QVERIFY(rfx::Archive(covered).meta().cover == *o.cover);
+
+    MainWindow w;
+    auto *url = w.findChild<QLineEdit *>("coverUrl");
+    auto *link = w.findChild<QLineEdit *>("linkUrl");
+    auto *clear = w.findChild<QPushButton *>("coverClear");
+    QVERIFY(url && link && clear);
+    // (what the file says is what the window shows)
+    QVERIFY(w.openArchive(m_archive));
+    QCoreApplication::processEvents();
+    QVERIFY(link->text().isEmpty() && url->text().isEmpty());
+    QVERIFY(!clear->isEnabled());
+    QVERIFY(w.openArchive(covered));
+    QCoreApplication::processEvents();
+    QCOMPARE(link->text(), QStringLiteral("https://example.com/disc"));
+    QVERIFY(clear->isEnabled());
+
+    // The list is written again (the tracks are copied as they are): the cover stays, with the link changed
+    link->setText(QStringLiteral("https://example.org/other"));
+    link->editingFinished();
+    QCOMPARE(QString::fromStdString(rfx::Archive(covered).meta().cover.linkUrl), QStringLiteral("https://example.com/disc"));   // (nothing is written yet)
+    const QString written = m_dir.filePath("cover-written.rfx");
+    rfx::PackOptions again = options();
+    QVERIFY(w.process(written, &again));
+    const rfx::FileCover back = rfx::Archive(written).meta().cover;
+    QVERIFY(back.image == png);
+    QCOMPARE(QString::fromStdString(back.linkUrl), QStringLiteral("https://example.org/other"));
+
+    // The picture is taken out, and a place for it is given: written as said
+    clear->click();
+    url->setText(QStringLiteral("covers/a.jpg"));
+    url->editingFinished();
+    const QString moved = m_dir.filePath("cover-moved.rfx");
+    QVERIFY(w.process(moved, &again));
+    const rfx::FileCover after = rfx::Archive(moved).meta().cover;
+    QVERIFY(after.image.empty());
+    QCOMPARE(QString::fromStdString(after.imageUrl), QStringLiteral("covers/a.jpg"));
+    QCOMPARE(QString::fromStdString(after.linkUrl), QStringLiteral("https://example.org/other"));
+
+    // An address that is not a web address is refused, with a message, and the line goes back to what the list has
+    bool seen = false;
+    answerNextBox(QMessageBox::Ok, &seen);
+    link->setText(QStringLiteral("ftp://nope"));
+    link->editingFinished();
+    QCoreApplication::processEvents();
+    QVERIFY(seen);
+    QCOMPARE(link->text(), QStringLiteral("https://example.org/other"));
 }
 
 void PackerTests::saysWhatTheDiscIs()
