@@ -365,9 +365,6 @@ std::string flacYaml(const QString &path)
         if (!sm.face.empty()) {
             t.set("face", Node::string(sm.face));
         }
-        if (!sm.signal.empty()) {
-            t.set("signal", Node::string(sm.signal));
-        }
         t.set("sidecars", sidecars);
         list.push(t);
     }

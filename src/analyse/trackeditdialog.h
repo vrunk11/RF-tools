@@ -58,8 +58,6 @@ private:
     QSpinBox *m_copy = nullptr;
     QSpinBox *m_capture = nullptr;
     QComboBox *m_face = nullptr;
-    QPushButton *m_cvbs = nullptr;
-    QPushButton *m_yc = nullptr;
 };
 
 #endif // TRACKEDITDIALOG_H

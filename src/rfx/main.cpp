@@ -339,7 +339,7 @@ int runUnpack(const QStringList &args)
     return kExitOk;
 }
 
-// The options that say what the disc is and how the signal was captured (what the person knows, not what the samples show): they are told of every
+// The options that say what the disc is (what the person knows, not what the samples show): they are told of every
 // track the command writes (of a capture that is new, and of a track of a file as well), and only what is given is changed; an empty text, or
 // 0 for the copy, takes the value away.
 struct DiscOptions
@@ -349,11 +349,10 @@ struct DiscOptions
     QCommandLineOption copy{QStringList{"copy", "disc-copy"}, "The number of the physical copy of the disc (the exemplar) the capture was made from (1, 2...).", "n"};
     QCommandLineOption capture{"capture-number", "The number of the capture (a copy of the disc can be captured several times): 1, 2...", "n"};
     QCommandLineOption face{"face", "The face of the disc: A, B, AB or BA.", "face"};
-    QCommandLineOption signal{"signal", "The signal that was captured: cvbs (composite) or yc (separate luma and chroma, Y/C).", "signal"};
 
     void addTo(QCommandLineParser &parser)
     {
-        for (const QCommandLineOption *o : {&standard, &reference, &copy, &capture, &face, &signal}) {
+        for (const QCommandLineOption *o : {&standard, &reference, &copy, &capture, &face}) {
             parser.addOption(*o);
         }
     }
@@ -399,16 +398,6 @@ struct DiscOptions
                 out.face = value;
             } else {
                 return QStringLiteral("--face is A, B, AB or BA, not '%1'").arg(parser.value(face));
-            }
-        }
-        if (parser.isSet(signal)) {
-            const std::string text = parser.value(signal).toStdString();
-            if (text.empty()) {
-                out.signal = std::string();
-            } else if (rfx::parseSignal(text, value)) {
-                out.signal = value;
-            } else {
-                return QStringLiteral("--signal is cvbs or yc (Y/C), not '%1'").arg(parser.value(signal));
             }
         }
         return QString();
@@ -679,7 +668,7 @@ int runEdit(const QString &command, const QStringList &args)
         parser.addOption(track);
         parser.addPositionalArgument("archive", "The .rfx file.");
     } else if (command == QLatin1String("tag")) {
-        parser.setApplicationDescription("Write a .rfx file with what is said of the disc and the signal changed in some tracks of another (--standard, --reference, --copy, --face, --signal): nothing is coded again, the samples are copied as they are.");
+        parser.setApplicationDescription("Write a .rfx file with what is said of the disc changed in some tracks of another (--standard, --reference, --copy, --face): nothing is coded again, the samples are copied as they are.");
         parser.addOption(changed);
         parser.addPositionalArgument("archive", "The .rfx file.");
     } else {
@@ -764,7 +753,7 @@ int runEdit(const QString &command, const QStringList &args)
             return usageError("tag wants one .rfx file");
         }
         if (!info.any() && !options.medium && !options.cover) {
-            return usageError("tag wants something to say: --source, --standard, --reference, --copy, --capture-number, --face, --signal, --cover, --cover-url or --link");
+            return usageError("tag wants something to say: --source, --standard, --reference, --copy, --capture-number, --face, --cover, --cover-url or --link");
         }
         std::vector<size_t> which;
         if (!trackList(parser, changed, which, error)) {
@@ -994,7 +983,7 @@ void printHelp()
         "  extract   Write some of the tracks as a .rfx file of their own\n"
         "  remove    Write a .rfx file without some of the tracks\n"
         "  add       Write a .rfx file with more captures or the tracks of other .rfx files\n"
-        "  tag       Write a .rfx file with the source of the file, or the standard, reference, copy, capture number, face or signal of some tracks, said or changed\n"
+        "  tag       Write a .rfx file with the source of the file, or the standard, reference, copy, capture number or face of some tracks, said or changed\n"
         "  tbc-curve Work out the TBC curve of the tracks from their RF and keep it in the file (the speed, the time base correction)\n"
         "  check     Check the integrity of .rfx files: every track against its SHA-256 (nothing is written)\n"
         "  info      Show what an .rfx file holds (--yaml: the whole metadata)\n"

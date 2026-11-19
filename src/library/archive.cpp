@@ -313,9 +313,6 @@ std::string archiveYaml(const QString &path)
         if (!sm.face.empty()) {
             t.set("face", Node::string(sm.face));
         }
-        if (!sm.signal.empty()) {
-            t.set("signal", Node::string(sm.signal));
-        }
         t.set("track", Node::unsignedInteger(k));
         t.set("packed_bytes", Node::unsignedInteger(packed));
         t.set("bits_per_sample", Node::real(static_cast<double>(packed) * 8.0 / static_cast<double>(std::max<uint64_t>(sm.words, 1))));

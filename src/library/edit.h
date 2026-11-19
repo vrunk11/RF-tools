@@ -35,7 +35,7 @@ struct TrackEdit
     // The bits the samples carry, as the metadata says it.
     std::optional<uint32_t> bits;
     std::optional<std::vector<Sidecar>> sidecars;
-    // The disc and the signal, as a person says them (what is not given is left as it is).
+    // The disc, as a person says it (what is not given is left as it is).
     InfoEdit info;
     // Code the track again even when it could be copied as it is.
     bool recode = false;
@@ -89,7 +89,7 @@ std::vector<Pick> pickWithout(const QString &archive, const std::vector<size_t> 
 std::vector<Pick> pickAll(const std::vector<QString> &archives);
 
 // Whether what is asked of a track changes its metadata only (nothing is coded or copied again): a name, a rate, a note, the bits, the files that go with it, and what is said
-// of the disc and the signal.
+// of the disc.
 bool changesMetadataOnly(const TrackEdit &edit);
 // Write what is asked of the metadata of an .rfx file in its place, as a newer copy of the metadata added at its end (specification 3.2): nothing is copied or coded again, so it is
 // done at once. `edits` is by track number (0 is the primary); `medium` and `cover`, when given, say it again of the whole file. Throws rfx::Error (and writes nothing) when a

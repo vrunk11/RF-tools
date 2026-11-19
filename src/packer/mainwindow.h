@@ -128,7 +128,7 @@ private:
     QPushButton *m_verifyAll = nullptr;
     QPushButton *m_verifyTrack = nullptr;
     QPushButton *m_pass0Track = nullptr;
-    // What is said of the disc and the signal, for the track picked.
+    // What is said of the disc, for the track picked.
     QComboBox *m_standard = nullptr;
     QComboBox *m_source = nullptr;
     // The cover of the whole file: the picture, where it is when it is not in the file, and the link that opens from it.
@@ -147,8 +147,6 @@ private:
     QSpinBox *m_copy = nullptr;
     QSpinBox *m_capture = nullptr;
     QComboBox *m_face = nullptr;
-    QPushButton *m_cvbs = nullptr;
-    QPushButton *m_yc = nullptr;
     void editDisc();
     // The tracks of the opened file that keep the lines of their pass 0 (their numbers in the file; what it says of them), read when the file is
     // opened and when it changes.

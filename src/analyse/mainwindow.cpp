@@ -320,7 +320,7 @@ MainWindow::MainWindow() : m_session(new Session(this))
     trackButtons->addWidget(m_computeTrack);
     m_editTrack = new QPushButton(tr("Edit…"), m_panel);
     m_editTrack->setObjectName(QStringLiteral("editTrack"));
-    m_editTrack->setToolTip(tr("Say or change the name, the note, and what is known of the disc and the signal (standard, reference, copy, face, CVBS or Y/C) for the selected track: the .rfx file is written again with it, its samples copied as they are"));
+    m_editTrack->setToolTip(tr("Say or change the name, the note, and what is known of the disc (standard, reference, copy, face) for the selected track: the .rfx file is written again with it, its samples copied as they are"));
     trackButtons->addWidget(m_editTrack);
     connect(m_editTrack, &QPushButton::clicked, this, [this] { editTrack(); });
     trackButtons->addStretch();

@@ -308,7 +308,7 @@ MainWindow::MainWindow()
     form->addWidget(m_name, 0, 1);
     form->addWidget(rateLabel, 1, 0);
     form->addWidget(m_rate, 1, 1);
-    // What is said of the disc and of how the signal was captured (what the person knows: nothing is guessed from the samples).
+    // What is said of the disc (what the person knows: nothing is guessed from the samples).
     const auto label = [infoBody](const QString &text) {
         auto *l = new QLabel(text, infoBody);
         l->setForegroundRole(QPalette::PlaceholderText);
@@ -342,18 +342,6 @@ MainWindow::MainWindow()
         m_face->addItem(QString::fromLatin1(f), QString::fromLatin1(f));
     }
     m_face->setToolTip(tr("The face of the disc: A, B, or both in the file (AB: A then B, BA: B then A)"));
-    m_cvbs = new QPushButton(tr("CVBS"), infoBody);
-    m_cvbs->setObjectName(QStringLiteral("infoCvbs"));
-    m_yc = new QPushButton(tr("Y/C"), infoBody);
-    m_yc->setObjectName(QStringLiteral("infoYc"));
-    for (QPushButton *b : {m_cvbs, m_yc}) {
-        b->setCheckable(true);
-        b->setToolTip(tr("The signal that was captured: composite (CVBS) or separate luma and chroma (Y/C). Click again to say nothing."));
-    }
-    auto *signalRow = new QHBoxLayout;
-    signalRow->addWidget(m_cvbs);
-    signalRow->addWidget(m_yc);
-    signalRow->addStretch();
     form->addWidget(label(tr("Standard")), 2, 0);
     form->addWidget(m_standard, 2, 1);
     form->addWidget(label(tr("Reference")), 3, 0);
@@ -364,8 +352,6 @@ MainWindow::MainWindow()
     form->addWidget(m_capture, 5, 1);
     form->addWidget(label(tr("Face")), 6, 0);
     form->addWidget(m_face, 6, 1);
-    form->addWidget(label(tr("Signal")), 7, 0);
-    form->addLayout(signalRow, 7, 1);
     body->addLayout(form);
 
     m_facts = new QLabel(infoBody);
@@ -451,18 +437,6 @@ MainWindow::MainWindow()
     connect(m_copy, &QSpinBox::valueChanged, this, [this](int) { editDisc(); });
     connect(m_capture, &QSpinBox::valueChanged, this, [this](int) { editDisc(); });
     connect(m_face, &QComboBox::currentIndexChanged, this, [this](int) { editDisc(); });
-    connect(m_cvbs, &QPushButton::clicked, this, [this](bool on) {
-        if (on) {
-            m_yc->setChecked(false);
-        }
-        editDisc();
-    });
-    connect(m_yc, &QPushButton::clicked, this, [this](bool on) {
-        if (on) {
-            m_cvbs->setChecked(false);
-        }
-        editDisc();
-    });
     connect(m_verifyAll, &QPushButton::clicked, this, [this] { verify(std::nullopt); });
     connect(m_pass0Track, &QPushButton::clicked, this, [this] {
         if (m_picked >= 0 && m_picked < m_doc.count() && m_doc.at(m_picked).fromArchive) {
@@ -756,7 +730,7 @@ void MainWindow::refreshInfo()
     const QSignalBlocker blockCopy(m_copy);
     const QSignalBlocker blockCapture(m_capture);
     const QSignalBlocker blockFace(m_face);
-    for (QWidget *w : std::initializer_list<QWidget *>{m_standard, m_reference, m_copy, m_capture, m_face, m_cvbs, m_yc}) {
+    for (QWidget *w : std::initializer_list<QWidget *>{m_standard, m_reference, m_copy, m_capture, m_face}) {
         w->setEnabled(has);
     }
     m_sidecars->clear();
@@ -775,8 +749,6 @@ void MainWindow::refreshInfo()
         m_copy->setValue(0);
         m_capture->setValue(0);
         m_face->setCurrentIndex(0);
-        m_cvbs->setChecked(false);
-        m_yc->setChecked(false);
         m_infoTitle->setText(tr("<i>No track selected</i>"));
         m_name->clear();
         m_rate->setValue(0.0);
@@ -798,8 +770,6 @@ void MainWindow::refreshInfo()
     m_copy->setValue(e.copy);
     m_capture->setValue(e.captureNumber);
     m_face->setCurrentIndex(std::max(0, m_face->findData(e.face)));
-    m_cvbs->setChecked(e.signal == QLatin1String("cvbs"));
-    m_yc->setChecked(e.signal == QLatin1String("yc"));
     m_name->setText(e.name);
     m_rate->setValue(e.rateHz / 1e6);
     if (m_notes->toPlainText() != e.notes) {
@@ -860,7 +830,6 @@ void MainWindow::editDisc()
     e.copy = m_copy->value();
     e.captureNumber = m_capture->value();
     e.face = m_face->currentData().toString();
-    e.signal = m_cvbs->isChecked() ? QStringLiteral("cvbs") : (m_yc->isChecked() ? QStringLiteral("yc") : QString());
     m_doc.touched();
     m_editing = false;
 }

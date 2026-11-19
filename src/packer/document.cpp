@@ -77,7 +77,6 @@ std::vector<Entry> Document::entriesOf(const QString &path, size_t arch, bool *s
         e.copy = static_cast<int>(e.meta.copy);
         e.captureNumber = static_cast<int>(e.meta.capture);
         e.face = QString::fromStdString(e.meta.face);
-        e.signal = QString::fromStdString(e.meta.signal);
         entries.push_back(std::move(e));
     }
     return entries;
@@ -333,7 +332,7 @@ bool Document::metadataEdited(const Entry &e) const
     return e.name != QString::fromStdString(e.meta.name) || e.notes != QString::fromStdString(e.meta.notes) ||
            !sameSidecars(e.sidecars, e.meta.sidecars) || e.standard != QString::fromStdString(e.meta.standard) ||
            e.reference != QString::fromStdString(e.meta.reference) || e.copy != static_cast<int>(e.meta.copy) || e.captureNumber != static_cast<int>(e.meta.capture) ||
-           e.face != QString::fromStdString(e.meta.face) || e.signal != QString::fromStdString(e.meta.signal);
+           e.face != QString::fromStdString(e.meta.face);
 }
 
 EntryState Document::state(int i) const
@@ -479,7 +478,7 @@ Job Document::toJob(const QString &output, const rfx::PackOptions &options) cons
             if (!sameSidecars(e.sidecars, e.meta.sidecars)) {
                 p.edit.sidecars = e.sidecars;
             }
-            // (what the person changed of the disc and the signal, and only that)
+            // (what the person changed of the disc, and only that)
             if (e.standard != QString::fromStdString(e.meta.standard)) {
                 p.edit.info.standard = e.standard.toStdString();
             }
@@ -494,9 +493,6 @@ Job Document::toJob(const QString &output, const rfx::PackOptions &options) cons
             }
             if (e.face != QString::fromStdString(e.meta.face)) {
                 p.edit.info.face = e.face.toStdString();
-            }
-            if (e.signal != QString::fromStdString(e.meta.signal)) {
-                p.edit.info.signal = e.signal.toStdString();
             }
         } else {
             if (m_rateHz > 0) {
@@ -525,9 +521,6 @@ Job Document::toJob(const QString &output, const rfx::PackOptions &options) cons
             }
             if (!e.face.isEmpty()) {
                 p.edit.info.face = e.face.toStdString();
-            }
-            if (!e.signal.isEmpty()) {
-                p.edit.info.signal = e.signal.toStdString();
             }
         }
         job.picks.push_back(std::move(p));

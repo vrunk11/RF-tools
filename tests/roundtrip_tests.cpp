@@ -429,7 +429,6 @@ void testLikeKeepsTheTrack()
     options.info.copy = 2u;
     options.info.capture = 3u;
     options.info.face = std::string("BA");
-    options.info.signal = std::string("yc");
     const QString archive = dir.filePath("two.rfx");
     rfx::packCaptures({dir.filePath("a.ddd.s16"), dir.filePath("b.ddd.s16")}, archive, options);
     const rfx::Archive original(archive);
@@ -446,7 +445,6 @@ void testLikeKeepsTheTrack()
     CHECK(sm.copy == 2);
     CHECK(sm.capture == 3);
     CHECK(sm.face == "BA");
-    CHECK(sm.signal == "yc");
     CHECK(opened.pass0().size() == 1);
     if (!opened.pass0().empty() && original.pass0().count(1) != 0) {
         const rfx::SavedPass0 &kept = opened.pass0().begin()->second;
@@ -975,6 +973,29 @@ void testHistory()
     }
 }
 
+// What was captured is said by the source of the file (`medium`): the signal (CVBS or Y/C) of a track is not said any more. A file that still has it is read as before
+// (the field is ignored), and a file written from it does not have it.
+void testSignalRetired()
+{
+    QTemporaryDir dir;
+    writeFile(dir.filePath("a.ddd.s16"), duplicatorCapture(1500000, 0, 1));
+    const QString file = dir.filePath("a.rfx");
+    rfx::packCaptures({dir.filePath("a.ddd.s16")}, file, testOptions());
+    std::vector<uint8_t> bytes = rfx::serializeMeta(rfx::Archive(file).meta());
+    std::string json(bytes.begin(), bytes.end());
+    const size_t at = json.find("\"name\":");
+    CHECK(at != std::string::npos);
+    json.insert(at, "\"signal\":\"yc\",");   // (an old file: the field is in the track)
+    const rfx::ArchiveMeta old = rfx::parseMeta(reinterpret_cast<const uint8_t *>(json.data()), json.size());
+    CHECK(old.sources.size() == 1 && old.sources[0].name == "a.ddd.s16");
+    const std::vector<uint8_t> again = rfx::serializeMeta(old);
+    CHECK(std::string(again.begin(), again.end()).find("signal") == std::string::npos);
+    // the command line has no --signal any more
+    QProcess p;
+    p.start(QStringLiteral(RFX_PROGRAM), {QStringLiteral("pack"), QStringLiteral("--signal"), QStringLiteral("yc"), QStringLiteral("-o"), dir.filePath("x.rfx"), dir.filePath("a.ddd.s16")});
+    CHECK(p.waitForFinished(60000) && p.exitCode() != 0 && !QFileInfo::exists(dir.filePath("x.rfx")));   // (an option the program does not know: it writes nothing)
+}
+
 int main()
 
 {
@@ -988,6 +1009,7 @@ int main()
     testMedium();
     testCover();
     testHistory();
+    testSignalRetired();
     if (failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

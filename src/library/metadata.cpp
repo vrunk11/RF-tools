@@ -185,7 +185,6 @@ SourceMeta parseSource(const QJsonObject &o)
     s.standard = text("standard");
     s.reference = text("reference");
     s.face = text("face");
-    s.signal = text("signal");
     const QJsonValue captureNumber = field(o, "capture", false);
     if (captureNumber.isDouble() && captureNumber.toDouble() > 0) {
         s.capture = static_cast<uint32_t>(captureNumber.toDouble());
@@ -277,9 +276,6 @@ void putSource(std::string &out, const SourceMeta &s)
     }
     if (!s.face.empty()) {
         out += ",\"face\":" + jsonQuote(s.face);
-    }
-    if (!s.signal.empty()) {
-        out += ",\"signal\":" + jsonQuote(s.signal);
     }
     out += '}';
 }
@@ -681,18 +677,6 @@ bool parseFace(const std::string &text, std::string &out)
     return oneOf(text, kFaces, sizeof(kFaces) / sizeof(kFaces[0]), false, out);
 }
 
-bool parseSignal(const std::string &text, std::string &out)
-{
-    // ("Y/C" and "YC" are the same)
-    std::string t;
-    for (const char c : text) {
-        if (c != '/' && c != '-' && c != ' ') {
-            t += c;
-        }
-    }
-    return oneOf(t, kSignals, sizeof(kSignals) / sizeof(kSignals[0]), true, out);
-}
-
 std::string describeCover(const FileCover &c)
 {
     std::string out;
@@ -743,9 +727,6 @@ std::string describeInfo(const SourceMeta &sm)
     if (!sm.face.empty()) {
         add("face", sm.face);
     }
-    if (!sm.signal.empty()) {
-        add("signal", sm.signal == "yc" ? "Y/C" : "CVBS");
-    }
     return out;
 }
 void InfoEdit::overlay(const InfoEdit &over)
@@ -765,9 +746,6 @@ void InfoEdit::overlay(const InfoEdit &over)
     if (over.face) {
         face = over.face;
     }
-    if (over.signal) {
-        signal = over.signal;
-    }
 }
 
 InfoEdit InfoEdit::of(const SourceMeta &sm)
@@ -778,7 +756,6 @@ InfoEdit InfoEdit::of(const SourceMeta &sm)
     e.copy = sm.copy;
     e.capture = sm.capture;
     e.face = sm.face;
-    e.signal = sm.signal;
     return e;
 }
 
@@ -798,9 +775,6 @@ void SourceMeta::apply(const InfoEdit &edit)
     }
     if (edit.face) {
         face = *edit.face;
-    }
-    if (edit.signal) {
-        signal = *edit.signal;
     }
 }
 } // namespace rfx

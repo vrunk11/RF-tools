@@ -586,7 +586,7 @@ void PackerTests::keepsTheCoverOfTheDisc()
 
 void PackerTests::saysWhatTheDiscIs()
 {
-    // The information panel says the standard, the reference, the copy, the face and the signal; they are written to the file (a track copied
+    // The information panel says the standard, the reference, the copy and the face; they are written to the file (a track copied
     // as it is keeps its blocks: only its description changes), and read back.
     MainWindow w;
     QVERIFY(w.openArchive(m_archive));
@@ -596,9 +596,8 @@ void PackerTests::saysWhatTheDiscIs()
     auto *copy = w.findChild<QSpinBox *>("infoCopy");
     auto *captureNumber = w.findChild<QSpinBox *>("infoCapture");
     auto *face = w.findChild<QComboBox *>("infoFace");
-    auto *cvbs = w.findChild<QPushButton *>("infoCvbs");
-    auto *yc = w.findChild<QPushButton *>("infoYc");
-    QVERIFY(standard && reference && copy && captureNumber && face && cvbs && yc);
+    QVERIFY(standard && reference && copy && captureNumber && face);
+    QVERIFY(!w.findChild<QPushButton *>("infoCvbs") && !w.findChild<QPushButton *>("infoYc"));   // (the signal is not said any more: the source says what was captured)
     QCOMPARE(standard->count(), 6);   // (not said, then PAL, NTSC, PAL-M, SECAM, NTSC-VHD)
     QCOMPARE(face->count(), 5);       // (not said, then A, B, AB, BA)
     QVERIFY(standard->isEnabled() && !w.document()->isChanged());
@@ -609,19 +608,11 @@ void PackerTests::saysWhatTheDiscIs()
     copy->setValue(2);
     captureNumber->setValue(5);
     face->setCurrentIndex(face->findData(QStringLiteral("BA")));
-    yc->click();
-    QVERIFY(yc->isChecked() && !cvbs->isChecked());
-    cvbs->click();
-    QVERIFY(cvbs->isChecked() && !yc->isChecked());
-    cvbs->click();   // (again: nothing said)
-    QVERIFY(!cvbs->isChecked() && !yc->isChecked());
-    yc->click();
     const Entry &e = w.document()->at(1);
     QCOMPARE(e.standard, QStringLiteral("pal-m"));
     QCOMPARE(e.copy, 2);
     QCOMPARE(e.captureNumber, 5);
     QCOMPARE(e.face, QStringLiteral("BA"));
-    QCOMPARE(e.signal, QStringLiteral("yc"));
     QVERIFY(w.document()->state(1) == EntryState::Edited);
     QVERIFY(w.document()->state(0) == EntryState::Kept);
     const Job job = w.document()->toJob(m_dir.filePath("said.rfx"), options());
@@ -636,7 +627,6 @@ void PackerTests::saysWhatTheDiscIs()
     QCOMPARE(said.copy, 2u);
     QCOMPARE(said.capture, 5u);   // (the copy of the disc and the number of the capture are two things)
     QCOMPARE(QString::fromStdString(said.face), QStringLiteral("BA"));
-    QCOMPARE(QString::fromStdString(said.signal), QStringLiteral("yc"));
     QVERIFY(!archive.meta().sources[0].hasInfo());
     // (what the window was changed to is what it shows now)
     QCOMPARE(w.findChild<QComboBox *>("infoFace")->currentData().toString(), QStringLiteral("BA"));
@@ -644,8 +634,7 @@ void PackerTests::saysWhatTheDiscIs()
     std::string value;
     QVERIFY(rfx::parseStandard("NTSC-VHD", value) && value == "ntsc-vhd");
     QVERIFY(rfx::parseFace("ab", value) && value == "AB");
-    QVERIFY(rfx::parseSignal("Y/C", value) && value == "yc");
-    QVERIFY(!rfx::parseStandard("pal-n", value) && !rfx::parseFace("C", value) && !rfx::parseSignal("rgb", value));
+    QVERIFY(!rfx::parseStandard("pal-n", value) && !rfx::parseFace("C", value));
 }
 void PackerTests::mergesFilesWithoutCodingAgain()
 {

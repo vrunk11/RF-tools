@@ -39,13 +39,12 @@ struct Entry
     double rateHz = 0.0;
     QString notes;
     std::vector<rfx::Sidecar> sidecars;
-    // What is said of the disc and the signal (see rfx::SourceMeta): empty, and 0, when not said.
+    // What is said of the disc (see rfx::SourceMeta): empty, and 0, when not said.
     QString standard;
     QString reference;
     int copy = 0;
     int captureNumber = 0;
     QString face;
-    QString signal;
 };
 
 enum class EntryState { Kept, Edited, Recode, New, Removed };

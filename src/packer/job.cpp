@@ -134,9 +134,6 @@ QByteArray jobToJson(const Job &job)
         if (p.edit.info.face) {
             e["face"] = QString::fromStdString(*p.edit.info.face);
         }
-        if (p.edit.info.signal) {
-            e["signal"] = QString::fromStdString(*p.edit.info.signal);
-        }
         o["edit"] = e;
         picks.append(o);
     }
@@ -226,9 +223,6 @@ Job jobFromJson(const QByteArray &json)
         }
         if (e.contains("face")) {
             p.edit.info.face = e["face"].toString().toStdString();
-        }
-        if (e.contains("signal")) {
-            p.edit.info.signal = e["signal"].toString().toStdString();
         }
         job.picks.push_back(std::move(p));
     }

@@ -136,7 +136,7 @@ the value given:
 | `copy` | integer | the number of the **physical copy** of the disc (the exemplar) the capture was made from, 1 or more; written only when said (default absent) |
 | `capture` | integer | the number of the **capture** itself, 1 or more (one copy of a disc can be captured several times: it is not the number of the copy); written only when said (default absent) |
 | `face` | string | the face of the disc: `"A"`, `"B"`, `"AB"` or `"BA"` (both, in that order, in the capture); written only when said (default absent) |
-| `signal` | string | what was captured: `"cvbs"` (composite) or `"yc"` (separate luma and chroma); written only when said (default absent) |
+| ~~`signal`~~ | | retired: what was captured is said of the whole file by `medium` (above). A file that still has the field is read as before and the field is ignored; a tool that writes the file again does not write it |
 
 **The cover of the disc, and its link.** Three more members of the same root object, all optional and said of **the whole file** (not of a capture), the same as
 the cover of an LDX file (so that an LDX file made from an `.rfx` one inherits them as they are): `cover` is a picture of the disc (the sleeve, a photograph), a **PNG

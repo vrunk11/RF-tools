@@ -153,7 +153,7 @@ private:
     bool m_assumeLaserdisc = false;
     QSet<QString> m_assumedLaserdisc;
     void closeFile();
-    // The name, the note and what is said of the disc and the signal, for the selected track: asked in a window, then written to its .rfx file.
+    // The name, the note and what is said of the disc, for the selected track: asked in a window, then written to its .rfx file.
     void editTrack();
     // What is worked out and not in its file is lost when the file is closed: asks whether to keep it. False when the person cancels.
     bool confirmCurves();

@@ -529,7 +529,6 @@ std::unique_ptr<PreparedPack> prepareCaptures(const std::vector<QString> &given,
             sm.copy = from->copy;
             sm.capture = from->capture;
             sm.face = from->face;
-            sm.signal = from->signal;
         } else {
             sm.apply(o.info);
         }

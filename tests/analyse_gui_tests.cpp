@@ -654,16 +654,16 @@ void AnalyseGuiTests::opensARawCapture()
     {
         QTreeWidgetItem *capture = panel->topLevelItem(1);
         QCOMPARE(capture->text(0), QStringLiteral("Capture"));
-        QCOMPARE(capture->childCount(), 10);
+        QCOMPARE(capture->childCount(), 9);
         const auto value = [&](int row) { return panel->itemWidget(capture->child(row), 0)->toolTip(); };
         QVERIFY2(value(0).contains("2026-10-27 07:33:55") && value(0).contains("07:34:05") && value(0).contains("10.8 s"), qPrintable(value(0)));
         QVERIFY(!value(1).isEmpty() && value(1) != QStringLiteral("not recorded"));
-        // (the disc and the signal: nothing was said)
-        for (int row = 2; row <= 7; ++row) {
+        // (the disc: nothing was said)
+        for (int row = 2; row <= 6; ++row) {
             QCOMPARE(value(row), QStringLiteral("not said"));
         }
-        QCOMPARE(value(8), QStringLiteral("unknown"));   // (the source of the file: nothing was said)
-        QCOMPARE(value(9), QStringLiteral("none"));
+        QCOMPARE(value(7), QStringLiteral("unknown"));   // (the source of the file: nothing was said)
+        QCOMPARE(value(8), QStringLiteral("none"));
     }
     auto *deviation = w.findChild<DeviationBlock *>("combinedDeviation")->findChild<DeviationView *>();
     QVERIFY(deviation->curves().isEmpty());
@@ -1843,7 +1843,6 @@ void AnalyseGuiTests::editsATrackInItsFile()
     edit.info.copy = 3u;
     edit.info.capture = 7u;
     edit.info.face = std::string("BA");
-    edit.info.signal = std::string("cvbs");
     // The window stays as it is: nothing is closed or opened again, only what the files say of the tracks is read again.
     session->setWindowStart(100000);
     const qint64 start = session->windowStart();
@@ -1899,7 +1898,6 @@ void AnalyseGuiTests::showsWhatTheDiscIs()
     pack.info.copy = 2u;
     pack.info.capture = 4u;
     pack.info.face = std::string("AB");
-    pack.info.signal = std::string("yc");
     pack.medium = std::string("ld");
     const QString said = m_dir.filePath("said.rfx");
     rfx::packCaptures({m_dir.filePath("a.ddd.s16")}, said, pack);
@@ -1918,12 +1916,11 @@ void AnalyseGuiTests::showsWhatTheDiscIs()
     QCOMPARE(value(4), QStringLiteral("2"));   // (the copy of the disc)
     QCOMPARE(value(5), QStringLiteral("4"));   // (the capture)
     QCOMPARE(value(6), QStringLiteral("AB"));
-    QCOMPARE(value(7), QStringLiteral("Y/C"));
-    QCOMPARE(value(8), QStringLiteral("LD"));   // (what was captured, of the whole file)
+    QCOMPARE(value(7), QStringLiteral("LD"));   // (what was captured, of the whole file)
     // (in the metadata too, read back as it was written)
     const rfx::Archive archive(said);
     QCOMPARE(QString::fromStdString(archive.meta().sources[0].reference), QStringLiteral("LD-1234"));
-    QVERIFY(rfx::archiveYaml(said).find("signal: \"yc\"") != std::string::npos);
+    QVERIFY(rfx::archiveYaml(said).find("signal") == std::string::npos);   // (what was captured is the source of the file)
 }
 void AnalyseGuiTests::decodesCompressedCaptures()
 {

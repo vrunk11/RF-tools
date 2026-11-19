@@ -38,15 +38,13 @@ struct Sidecar
 };
 
 // What a person says of the disc and of how the capture was made, per track (nothing is guessed from the samples): the video standard, a
-// reference of the disc, the number of the copy and the face, and whether the signal is composite (CVBS) or separate luma and chroma (Y/C).
-// The values the standard, the face and the signal take (lower case, but for the face), and the empty string for "not said".
+// reference of the disc, the number of the copy and the face,.
+// The values the standard and the face take (lower case, but for the face), and the empty string for "not said".
 constexpr const char *kStandards[] = {"pal", "ntsc", "pal-m", "secam", "ntsc-vhd"};
 constexpr const char *kFaces[] = {"A", "B", "AB", "BA"};
-constexpr const char *kSignals[] = {"cvbs", "yc"};
-// The value as the file writes it (lower case for the standard and the signal, upper case for the face), or false when it is none of them.
+// The value as the file writes it (lower case for the standard, upper case for the face), or false when it is none of them.
 bool parseStandard(const std::string &text, std::string &out);
 bool parseFace(const std::string &text, std::string &out);
-bool parseSignal(const std::string &text, std::string &out);
 
 // What was captured, said of the whole file and not of a track: a LaserDisc ("ld"), a VHS tape ("vhs"), a VideoDisc ("vhd"), or a composite signal
 // from something else ("cvbs"); the empty string is "not said" (unknown). The work that is a LaserDisc's (the TBC curve and what is made from it)
@@ -96,9 +94,8 @@ struct InfoEdit
     std::optional<uint32_t> copy;
     std::optional<uint32_t> capture;
     std::optional<std::string> face;
-    std::optional<std::string> signal;
 
-    bool any() const { return standard || reference || copy || capture || face || signal; }
+    bool any() const { return standard || reference || copy || capture || face; }
     // What `over` changes, on top of what this changes.
     void overlay(const InfoEdit &over);
     // What this says of a track as it is (every field, the empty ones too).
@@ -107,7 +104,7 @@ struct InfoEdit
 
 // What the archive knows about one track (one capture).
 struct SourceMeta;
-// What a person said of the disc and the signal, as a line of text (for `rfx info`): "standard ntsc, reference ..., copy 2, face A, signal CVBS".
+// What a person said of the disc, as a line of text (for `rfx info`): "standard ntsc, reference ..., copy 2, face A".
 std::string describeInfo(const SourceMeta &sm);
 // What the file says of its cover, as lines for `rfx info` (each starts with two spaces and ends with a newline; empty when it says nothing).
 std::string describeCover(const FileCover &cover);
@@ -164,7 +161,7 @@ struct SourceMeta
     // When the file the capture was read from was last changed, as UTC in ISO 8601
     // ("2023-05-16T18:03:54Z"), when it was packed.
     std::optional<std::string> fileTime;
-    // The disc and the signal, as a person said them (empty, and 0, when not said): see kStandards, kFaces and kSignals.
+    // The disc, as a person said it (empty, and 0, when not said): see kStandards and kFaces.
     std::string standard;
     std::string reference;
     // `copy` is the number of the physical copy of the disc (the exemplar the capture was made from), `capture` the number of the capture itself (a
@@ -172,11 +169,10 @@ struct SourceMeta
     uint32_t copy = 0;
     uint32_t capture = 0;
     std::string face;
-    std::string signal;
 
     // What a person changes of them.
     void apply(const InfoEdit &edit);
-    bool hasInfo() const { return !standard.empty() || !reference.empty() || copy > 0 || capture > 0 || !face.empty() || !signal.empty(); }
+    bool hasInfo() const { return !standard.empty() || !reference.empty() || copy > 0 || capture > 0 || !face.empty(); }
 
     SampleFormat format() const;
     Preset preset() const;

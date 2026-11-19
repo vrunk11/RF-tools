@@ -28,7 +28,7 @@ these files directly. The sister project for what comes after the decoder is
 ### What is known of the disc
 *Said by a person, kept in the file, never guessed from the samples*
 - **Source of the file** - What was captured, for the whole file: **LD** (a LaserDisc), **VHS**, **VHD**, **CVBS** or **unknown** (the default). The work that is a LaserDisc's (the TBC curve and what is made from it) is done for LD captures: for an unknown source the tools ask whether to read the capture as a LaserDisc, and for another source they say why they do not do it
-- **Per track** - The video standard (PAL, NTSC, PAL-M, SECAM, NTSC-VHD), a reference of the disc, the number of the physical copy, the number of the capture, the face (A, B, AB, BA) and whether the signal is composite (CVBS) or Y/C, plus a free note
+- **Per track** - The video standard (PAL, NTSC, PAL-M, SECAM, NTSC-VHD), a reference of the disc, the number of the physical copy, the number of the capture, the face (A, B, AB, BA), plus a free note
 - **Everywhere** - Said and read in rf-packer, rf-analyse and `rfx` (`pack`, `tag`)
 
 ### The TBC curve
@@ -70,7 +70,7 @@ these files directly. The sister project for what comes after the decoder is
 
 - **rf-packer** - A small window in the same style to make an `.rfx` file from captures, or to open one (or several) and change it.
   - the tracks as a numbered list (add, remove, reorder), a codec choice (RFX, FLAC or raw: the variants of the format), the sample rate and bit depth of the list, and the **Source** of the whole file
-  - an Info panel with what is known of the selected track (name, rate, the date of the capture and of the file, the files that go with it, the standard, the reference, the copy, the capture number, the face, the signal) and a free note
+  - an Info panel with what is known of the selected track (name, rate, the date of the capture and of the file, the files that go with it, the standard, the reference, the copy, the capture number, the face) and a free note
   - several `.rfx` files can be opened together and written as one, **without coding again** the tracks that can be copied as they are
   - **Compute TBC curve** for the file or for one track, **Check**, **Unpack** all or one track, with a real progress; the work runs on the GPU by default when there is one
   - the tracks whose standard seems wrong are listed before the work of the TBC curve, to be corrected
@@ -96,7 +96,7 @@ rfx add all.rfx d.rfx e.ddd.s16                        # the tracks of other .rf
 What is known of the disc, and the TBC curve:
 
 ```bash
-rfx pack --source ld --standard ntsc --reference LD-1234 --face A --signal yc -o disc.rfx a.ddd.s16   # said of the file and of every capture
+rfx pack --source ld --standard ntsc --reference LD-1234 --face A -o disc.rfx a.ddd.s16   # said of the file and of every capture
 rfx tag disc.rfx -o said.rfx --track 1 --copy 2 --capture-number 3 --face BA   # said or changed in some tracks of a file: the samples are copied as they are
 rfx tag disc.rfx -o said.rfx --source ld               # what was captured, of the whole file: ld, vhs, vhd, cvbs or unknown
 rfx tag disc.rfx -o said.rfx --cover sleeve.jpg --link https://example.com/disc   # the picture of the disc (PNG or JPEG, scaled by the caller to 800 px high at most) and the page that opens from it; --cover-url says where the picture is instead of keeping it, an empty value takes one away

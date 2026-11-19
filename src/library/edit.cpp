@@ -403,7 +403,7 @@ void updateMetadata(const QString &path, const std::map<size_t, TrackEdit> &edit
         field(e.notes.has_value(), "notes");
         field(e.bits.has_value(), "bits");
         field(e.sidecars.has_value(), "sidecar files");
-        field(e.info.any(), "disc and signal");
+        field(e.info.any(), "disc");
         if (!fields.empty()) {
             say("track " + std::to_string(change.first) + ": " + fields);
         }

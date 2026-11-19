@@ -52,7 +52,7 @@ struct PackOptions
     // archive that has them carry them over whatever this says; the lines of the others are located here (with this) (the ones located for the lag tables are used as they are).
     // keepPass0 of rfsync.h does the same for a file as it is.
     bool keepPass0 = false;
-    // The disc and the signal said of every capture that is packed (see InfoEdit).
+    // The disc said of every capture that is packed (see InfoEdit).
     InfoEdit info;
     // What was captured, of the whole file (see kMedia): given, it replaces what the files say ("" is not said); not given, a new file says nothing and
     // one made from files says what they say (when they agree).

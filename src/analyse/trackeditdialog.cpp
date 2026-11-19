@@ -121,31 +121,6 @@ TrackEditDialog::TrackEditDialog(const rfx::SourceMeta &meta, const std::string 
     m_face->setCurrentIndex(std::max(0, m_face->findData(QString::fromStdString(meta.face))));
     form->addRow(tr("Face"), m_face);
 
-    m_cvbs = new QPushButton(tr("CVBS"), this);
-    m_cvbs->setObjectName(QStringLiteral("editCvbs"));
-    m_yc = new QPushButton(tr("Y/C"), this);
-    m_yc->setObjectName(QStringLiteral("editYc"));
-    for (QPushButton *b : {m_cvbs, m_yc}) {
-        b->setCheckable(true);
-        b->setToolTip(tr("The signal that was captured: composite (CVBS) or separate luma and chroma (Y/C). Click again to say nothing."));
-    }
-    m_cvbs->setChecked(meta.signal == "cvbs");
-    m_yc->setChecked(meta.signal == "yc");
-    connect(m_cvbs, &QPushButton::clicked, this, [this](bool on) {
-        if (on) {
-            m_yc->setChecked(false);
-        }
-    });
-    connect(m_yc, &QPushButton::clicked, this, [this](bool on) {
-        if (on) {
-            m_cvbs->setChecked(false);
-        }
-    });
-    auto *signalRow = new QHBoxLayout;
-    signalRow->addWidget(m_cvbs);
-    signalRow->addWidget(m_yc);
-    signalRow->addStretch();
-    form->addRow(tr("Signal"), signalRow);
 
     m_notes = new QPlainTextEdit(QString::fromStdString(meta.notes), this);
     m_notes->setObjectName(QStringLiteral("editNotes"));
@@ -189,10 +164,6 @@ rfx::TrackEdit TrackEditDialog::edit() const
     }
     if (m_face->currentData().toString() != QString::fromStdString(m_meta.face)) {
         e.info.face = m_face->currentData().toString().toStdString();
-    }
-    const std::string signal = m_cvbs->isChecked() ? "cvbs" : (m_yc->isChecked() ? "yc" : "");
-    if (signal != m_meta.signal) {
-        e.info.signal = signal;
     }
     return e;
 }
