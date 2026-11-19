@@ -60,6 +60,11 @@ struct PackOptions
     // The picture of the disc and its addresses, of the whole file (see FileCover): given, it replaces what the files say (an empty one takes them away); not
     // given, a new file has none and one made from one file keeps that file's (none when files are merged: the cover of the file that is added is not taken).
     std::optional<FileCover> cover;
+    // The history of the file that is written (see HistoryEntry), the whole of it: given, it is written as it is; not given, the function says what it did (`pack`, or for an
+    // edit of files the history of the files and an entry). `note` says what the entry is called and what it says for a person.
+    std::optional<std::vector<HistoryEntry>> history;
+    std::string historyCommand;
+    std::string historyDetail;
     // The source is not said and the capture is to be treated as a LaserDisc anyway (the TBC curve is only worked out for a LaserDisc).
     bool assumeLaserdisc = false;
     // The captures are of a PAL disc (NTSC when not).
@@ -86,6 +91,11 @@ struct PackedTrack
 
 // Pack `inputs` (the first is the primary, unless the order is changed) into
 // the archive `output`. Progress goes to stderr. Throws rfx::Error.
+// The history of the file that is written: `o.history` when it is given; else the histories of the files it is made from, then an entry for what is done (`o.historyCommand`,
+// or `defaultCommand`; `o.historyDetail`, or `defaultDetail`).
+std::vector<HistoryEntry> historyFor(const PackOptions &o, const std::string &defaultCommand, const std::vector<const std::vector<HistoryEntry> *> &from, const std::string &defaultDetail = std::string());
+// "2 captures: a.ddd.s16, b.ddd.s16".
+std::string packDetail(const std::vector<QString> &inputs);
 std::vector<PackedTrack> packCaptures(const std::vector<QString> &inputs, const QString &output, const PackOptions &options);
 
 // Pack `inputs` as `tracks` of the archive `archive` (in its order, one capture

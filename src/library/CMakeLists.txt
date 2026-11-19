@@ -11,6 +11,7 @@ add_library(rfx-library STATIC
     gpupipeline.cpp
     ebml.cpp
     lagtable.cpp
+    history.cpp
     metadata.cpp
     opencl.cpp
     gpupredictor.cpp

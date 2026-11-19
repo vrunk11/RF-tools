@@ -1299,7 +1299,7 @@ size_t keepPass0(const QString &archive, double fallbackRateMhz, bool onlyMissin
     for (const size_t k : todo) {
         done += found.count(k) && (!reader.pass0(k) || !onlyMissing) ? 1 : 0;
     }
-    savePass0(archive, found);
+    savePass0(archive, found, true);
     return done;
 }
 

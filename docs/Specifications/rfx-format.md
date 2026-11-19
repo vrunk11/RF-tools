@@ -95,7 +95,7 @@ The payload of the block in the cluster of track `n + 1` is one JSON object
 (UTF-8, as `serde_json` writes it):
 
 ```
-{ "format": "rfx", "version": 1, "segment": 262144, "medium": "ld", "cover_url": "covers/a.jpg", "link_url": "https://example.com/disc", "sources": [ T0, T1, ... ] }
+{ "format": "rfx", "version": 1, "segment": 262144, "medium": "ld", "cover_url": "covers/a.jpg", "link_url": "https://example.com/disc", "history": [ H0, H1, ... ], "sources": [ T0, T1, ... ] }
 ```
 
 A reader refuses `format` other than `"rfx"` and `version` other than 1.
@@ -182,6 +182,39 @@ so the speed and the time base correction made from them are absolute. A tool th
 never the lag table.
 
 The block is written by `rfx pack --keep-tbc-curve`, by `rfx tbc-curve` on a file that is made (appended, nothing else rewritten) and by rf-packer; a tool that writes another archive from some of its tracks carries the lines of the tracks it copies along with them. A reader that does not know the block ignores it (the metadata is the block of timestamp 0).
+### 3.2 A newer copy of the metadata, added at the end (optional)
+
+Metadata that a person changes (the name, the rate, the note, the sidecar files, what is said of the disc and the signal, `medium`, the cover) can be changed **in the file's place**,
+with nothing copied and nothing coded again: a tool adds an extra **cluster of the metadata track** (track number `n + 1`) with the timestamp **2**, usually at the end of the file, whose
+block is **the whole metadata object of section 3** as it is now. When there are several, the last one counts, and a reader uses it **instead of** the block of timestamp 0. It
+describes the same archive: the same number of tracks and the same `segment` (a reader refuses a file where it does not), and the data of the tracks (`sha256`, the predictor
+fields, `refs`, `weights`) are those of the first block: only the fields a person says are changed. A tool that writes the archive again writes the metadata that count, as the
+block of timestamp 0, and none of the older ones. A reader that does not know this block reads the metadata as they were when the file was written (the block of timestamp 0).
+Written by rf-packer (**Update**) and by `rfx` through the library; the TBC curve of section 3.1 is another block (timestamp 1) and is not touched.
+
+
+### 3.3 The history (optional)
+
+The root object of section 3 may have `history`: a JSON array, **oldest first**, with **one entry for each time a tool wrote or changed the file**. It is the same record as the
+history of an LDX file (section 12 of its container format: same members, same rules), so that an LDX file made from an `.rfx` one takes the entries as they are. An entry is an object:
+
+| member | meaning |
+|---|---|
+| `tool` | the program: `rfx`, `rf-packer`, `rf-analyse`, `rf-requantize` |
+| `version` | its version, as it names its versions (free text, not interpreted) |
+| `command` | what it did: `pack`, `merge`, `extract`, `remove`, `add`, `tag`, `requantize`, `recode`, `process` (rf-packer writing the list), `edit` (a file written again from others, rf-analyse), `metadata` (a change made in the file's place, section 3.2), `tbc-curve` (section 3.1) |
+| `via` | optional: the program that asked this one to do it (the environment variable `RFX_HISTORY_VIA`) |
+| `time` | UTC, ISO 8601 (`"2026-11-18T21:25:51Z"`) |
+| `detail` | optional: a sentence for a person (the captures packed, the tracks written, the fields changed) |
+| `arguments` | optional: the arguments of the command line tool as they were given (a window does not record any: they would be the paths of its own files) |
+
+A tool may add members of its own; a reader ignores those it does not know. **A tool never removes or changes the entry of another**: when it writes a file from others it writes their
+entries (as they were read, with the members it does not know) in the order of the files, an entry that is in two of them once, and then its own; when it adds an entry in the file's place
+(section 3.2, and the TBC curve of section 3.1, which adds the copy of the metadata with its entry) it writes the whole history with the new entry last. A file with no `history` says
+that nothing is recorded, and is the same bytes as before. The history is a record, not a lock: nothing in the file depends on it, and a reader that does not know it ignores it. In the FLAC
+and raw variant it is at the root of `rfx.json` in the same way (section 9).
+
+
 ## 4. The map
 
 The map track holds the **lag tables**. Each map cluster (timestamp `0, 1, 2, ...`,
@@ -488,7 +521,7 @@ field `codec` of `rfx.json`; a reader needs only the following.
     original written one after the other, `2 * words` bytes in all, in the blocks in
     order.
 - **Attachment** named `rfx.json` (MIME `application/json`): one JSON object
-  `{ "format": "rfx", "codec": "flac" or "raw", "version": 1, "medium": "ld", "tracks": [ ... ] }` (`medium`, `cover`, `cover_type`, `cover_url` and `link_url` as in section 3, only when they are said) with
+  `{ "format": "rfx", "codec": "flac" or "raw", "version": 1, "medium": "ld", "tracks": [ ... ] }` (`medium`, `cover`, `cover_type`, `cover_url`, `link_url` and `history` as in section 3, only when they are said) with
   one entry per audio track, in order, in the schema of section 3 with the
   predictor fields (`own` ... `lam_bits`, `refs`, `weights`) zero or empty.
 - **Samples.** The samples `s` of the stream (FLAC or PCM, 16-bit signed) relate to the canonical

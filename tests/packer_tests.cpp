@@ -23,6 +23,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFileInfo>
+#include <QInputDialog>
 #include <QDir>
 #include <QFile>
 #include <QLabel>
@@ -119,6 +120,7 @@ private slots:
     void saysWhatTheDiscIs();
     void choosesWhatWasCaptured();
     void keepsTheCoverOfTheDisc();
+    void showsTheHistory();
     void checksTheTracksAgainstTheirChecksums();
     void panelOpensAndCloses();
 
@@ -428,8 +430,55 @@ void PackerTests::choosesWhatWasCaptured()
     QVERIFY(w.findChild<QLabel *>("summary") != nullptr);
 }
 
-// The cover of the whole file: the window shows what the file says (the picture, where it is, the link), the addresses are edited there (an address
-// that is not valid is refused), and what is in the list is written with the file; a file opened keeps its cover when the list is written again.
+// The next input box (the address of the cover, its link) is answered with `text`.
+static void answerNextInput(const QString &text, bool *seen)
+{
+    QTimer::singleShot(50, qApp, [text, seen] {
+        auto *box = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+        if (!box) {
+            answerNextInput(text, seen);
+            return;
+        }
+        *seen = true;
+        box->setTextValue(text);
+        box->accept();
+    });
+}
+
+// The history of the opened file (what each program did to it): the window lists it, a file it writes adds an entry (Process: `process`), and Update adds one too
+// (`metadata`, saying what changed), read again at once.
+void PackerTests::showsTheHistory()
+{
+    MainWindow w;
+    QVERIFY(w.historyLines().isEmpty());   // (a new list has none)
+    QVERIFY(w.openArchive(m_archive));
+    const int before = static_cast<int>(w.historyLines().size());
+    QVERIFY(before >= 1);   // (what packed it)
+    QVERIFY(w.historyLines().front().contains(QStringLiteral("(pack)")));
+    w.pick(0);
+    auto *notes = w.findChild<QPlainTextEdit *>("infoNotes");
+    QVERIFY(notes);
+    notes->setPlainText(QStringLiteral("said afterwards"));
+    QCoreApplication::processEvents();
+    const QString written = m_dir.filePath("history-written.rfx");
+    rfx::PackOptions o = options();
+    QVERIFY(w.process(written, &o));
+    QVERIFY(w.openArchive(written));
+    QCOMPARE(static_cast<int>(w.historyLines().size()), before + 1);
+    QVERIFY(w.historyLines().last().contains(QStringLiteral("(process)")));
+    // Update, in the file itself
+    w.pick(0);
+    notes->setPlainText(QStringLiteral("said again"));
+    QCoreApplication::processEvents();
+    QVERIFY(w.updateFile());
+    QCOMPARE(static_cast<int>(w.historyLines().size()), before + 2);
+    QVERIFY(w.historyLines().last().contains(QStringLiteral("(metadata)")) && w.historyLines().last().contains(QStringLiteral("notes")));
+    QCOMPARE(static_cast<int>(rfx::Archive(written).meta().history.size()), before + 2);
+}
+
+// The cover of the whole file, in the box above the information (as in ldx-packer): it shows what the file says, the address and the link are said in input boxes
+// (an address that is not valid is refused), the same button undoes a change or takes the cover out; what is in the list is written with the file, and Update
+// writes it in the opened file itself when it is metadata only.
 void PackerTests::keepsTheCoverOfTheDisc()
 {
     // (the header of a PNG of 300 pixels high: enough for the file to keep it and for a reader to say what it is)
@@ -444,24 +493,55 @@ void PackerTests::keepsTheCoverOfTheDisc()
     QVERIFY(rfx::Archive(covered).meta().cover == *o.cover);
 
     MainWindow w;
-    auto *url = w.findChild<QLineEdit *>("coverUrl");
-    auto *link = w.findChild<QLineEdit *>("linkUrl");
-    auto *clear = w.findChild<QPushButton *>("coverClear");
-    QVERIFY(url && link && clear);
-    // (what the file says is what the window shows)
+    auto *text = w.findChild<QLabel *>("coverText");
+    auto *drop = w.findChild<QPushButton *>("coverDrop");
+    auto *set = w.findChild<QPushButton *>("coverSet");
+    auto *link = w.findChild<QPushButton *>("coverLink");
+    auto *source = w.findChild<QPushButton *>("coverSource");
+    auto *update = w.findChild<QPushButton *>("updateButton");
+    QVERIFY(text && drop && set && link && source && update);
+    // (what the file says is what the box shows)
     QVERIFY(w.openArchive(m_archive));
     QCoreApplication::processEvents();
-    QVERIFY(link->text().isEmpty() && url->text().isEmpty());
-    QVERIFY(!clear->isEnabled());
+    QVERIFY(text->text().contains(QStringLiteral("none")));
+    QCOMPARE(set->text(), QStringLiteral("Add…"));
+    QVERIFY(!drop->isVisibleTo(&w));
+    QVERIFY(!update->isEnabled());
     QVERIFY(w.openArchive(covered));
     QCoreApplication::processEvents();
-    QCOMPARE(link->text(), QStringLiteral("https://example.com/disc"));
-    QVERIFY(clear->isEnabled());
+    QVERIFY(text->text().contains(QStringLiteral("Link: https://example.com/disc")));
+    QCOMPARE(set->text(), QStringLiteral("Change…"));
+    QCOMPARE(drop->text(), QStringLiteral("Remove"));
+    QVERIFY(!update->isEnabled());   // (nothing was changed)
 
-    // The list is written again (the tracks are copied as they are): the cover stays, with the link changed
-    link->setText(QStringLiteral("https://example.org/other"));
-    link->editingFinished();
-    QCOMPARE(QString::fromStdString(rfx::Archive(covered).meta().cover.linkUrl), QStringLiteral("https://example.com/disc"));   // (nothing is written yet)
+    // A link that is not a web address is refused, with a message, and nothing changes
+    bool seen = false;
+    bool warned = false;
+    answerNextInput(QStringLiteral("ftp://nope"), &seen);
+    answerNextBox(QMessageBox::Ok, &warned);
+    link->click();
+    QVERIFY(seen && warned);
+    QVERIFY(text->text().contains(QStringLiteral("Link: https://example.com/disc")));
+    QVERIFY(!update->isEnabled());
+
+    // The link is changed: the box says it is to be written, Undo goes back, and the file is written again with the cover kept
+    seen = false;
+    answerNextInput(QStringLiteral("https://example.org/other"), &seen);
+    link->click();
+    QVERIFY(seen);
+    QCoreApplication::processEvents();
+    QVERIFY(text->text().contains(QStringLiteral("https://example.org/other")));
+    QVERIFY(text->text().contains(QStringLiteral("to be written")));
+    QCOMPARE(drop->text(), QStringLiteral("Undo"));
+    QVERIFY(update->isEnabled());
+    drop->click();
+    QCoreApplication::processEvents();
+    QVERIFY(text->text().contains(QStringLiteral("https://example.com/disc")));
+    QVERIFY(!update->isEnabled());
+    seen = false;
+    answerNextInput(QStringLiteral("https://example.org/other"), &seen);
+    link->click();
+    QVERIFY(seen);
     const QString written = m_dir.filePath("cover-written.rfx");
     rfx::PackOptions again = options();
     QVERIFY(w.process(written, &again));
@@ -469,25 +549,39 @@ void PackerTests::keepsTheCoverOfTheDisc()
     QVERIFY(back.image == png);
     QCOMPARE(QString::fromStdString(back.linkUrl), QStringLiteral("https://example.org/other"));
 
-    // The picture is taken out, and a place for it is given: written as said
-    clear->click();
-    url->setText(QStringLiteral("covers/a.jpg"));
-    url->editingFinished();
-    const QString moved = m_dir.filePath("cover-moved.rfx");
-    QVERIFY(w.process(moved, &again));
-    const rfx::FileCover after = rfx::Archive(moved).meta().cover;
-    QVERIFY(after.image.empty());
-    QCOMPARE(QString::fromStdString(after.imageUrl), QStringLiteral("covers/a.jpg"));
-    QCOMPARE(QString::fromStdString(after.linkUrl), QStringLiteral("https://example.org/other"));
-
-    // An address that is not a web address is refused, with a message, and the line goes back to what the list has
-    bool seen = false;
-    answerNextBox(QMessageBox::Ok, &seen);
-    link->setText(QStringLiteral("ftp://nope"));
-    link->editingFinished();
+    // Update: the change is written in the opened file itself (a newer copy of the metadata at its end: nothing is copied), and read again
+    const QString inPlace = m_dir.filePath("cover-in-place.rfx");
+    QVERIFY(QFile::copy(covered, inPlace));
+    const qint64 before = QFileInfo(inPlace).size();
+    QVERIFY(w.openArchive(inPlace));
     QCoreApplication::processEvents();
+    QVERIFY(!update->isEnabled());
+    seen = false;
+    answerNextInput(QStringLiteral("covers/a.jpg"), &seen);
+    source->click();
     QVERIFY(seen);
-    QCOMPARE(link->text(), QStringLiteral("https://example.org/other"));
+    QCoreApplication::processEvents();
+    QVERIFY(update->isEnabled());
+    QVERIFY(w.updateFile());
+    QCoreApplication::processEvents();
+    const qint64 after = QFileInfo(inPlace).size();
+    QVERIFY(after > before && after - before < 4096 + static_cast<qint64>(png.size()) * 2);
+    const rfx::FileCover updated = rfx::Archive(inPlace).meta().cover;
+    QCOMPARE(QString::fromStdString(updated.imageUrl), QStringLiteral("covers/a.jpg"));
+    QVERIFY(updated.image == png);
+    QVERIFY(!update->isEnabled());   // (read again: nothing is left to write)
+    QCOMPARE(drop->text(), QStringLiteral("Remove"));
+    // (the tracks are as they were)
+    QCOMPARE(rfx::Archive(inPlace).meta().sources.size(), rfx::Archive(covered).meta().sources.size());
+    for (const rfx::TrackCheck &check : rfx::verifyArchive(inPlace)) {
+        QVERIFY(check.ok);
+    }
+
+    // Taking the picture out is a change too
+    drop->click();
+    QCoreApplication::processEvents();
+    QVERIFY(w.updateFile());
+    QVERIFY(!rfx::Archive(inPlace).meta().cover.any());
 }
 
 void PackerTests::saysWhatTheDiscIs()

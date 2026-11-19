@@ -9,6 +9,7 @@
  ******************************************************************************/
 
 #include "capture.h"
+#include "history.h"
 #include "capturedialog.h"
 #include "mainwindow.h"
 #include "trackreader.h"
@@ -47,6 +48,7 @@ int main(int argc, char *argv[])
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/Graphics/256-rf-analyse.png")));
     QCoreApplication::setOrganizationName(QStringLiteral("RF-tools"));
     QCoreApplication::setApplicationVersion(QStringLiteral(APP_VERSION " (" APP_BRANCH " " APP_COMMIT ")"));
+    rfx::setHistoryContext("rf-analyse", QCoreApplication::applicationVersion().toStdString());
 
     QCommandLineParser parser;
     parser.setApplicationDescription(

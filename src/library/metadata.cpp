@@ -27,6 +27,8 @@ namespace rfx {
 namespace {
 FileCover parseCover(const QJsonObject &root);
 void putCover(std::string &out, const FileCover &c);
+std::vector<HistoryEntry> parseHistoryField(const QJsonObject &root);
+void putHistory(std::string &out, const std::vector<HistoryEntry> &history);
 } // namespace
 
 namespace {
@@ -348,6 +350,7 @@ ArchiveMeta parseMeta(const uint8_t *data, size_t size)
         }
     }
     m.cover = parseCover(root);
+    m.history = parseHistoryField(root);
     const QJsonValue sources = field(root, "sources", true);
     if (!sources.isArray()) {
         bad("the field sources is not an array");
@@ -392,6 +395,7 @@ std::vector<uint8_t> serializeMeta(const ArchiveMeta &meta)
         out += ",\"medium\":" + jsonQuote(meta.medium);
     }
     putCover(out, meta.cover);
+    putHistory(out, meta.history);
     out += ",\"sources\":[";
     for (size_t i = 0; i < meta.sources.size(); ++i) {
         if (i) {
@@ -403,7 +407,7 @@ std::vector<uint8_t> serializeMeta(const ArchiveMeta &meta)
     return std::vector<uint8_t>(out.begin(), out.end());
 }
 
-std::vector<SourceMeta> parseFlacMeta(const uint8_t *data, size_t size, std::string *codecOut, std::string *mediumOut, FileCover *coverOut)
+std::vector<SourceMeta> parseFlacMeta(const uint8_t *data, size_t size, std::string *codecOut, std::string *mediumOut, FileCover *coverOut, std::vector<HistoryEntry> *historyOut)
 {
     QJsonParseError err;
     const QJsonDocument doc = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(data), static_cast<qsizetype>(size)), &err);
@@ -430,6 +434,9 @@ std::vector<SourceMeta> parseFlacMeta(const uint8_t *data, size_t size, std::str
     if (coverOut) {
         *coverOut = parseCover(root);
     }
+    if (historyOut) {
+        *historyOut = parseHistoryField(root);
+    }
     const QJsonValue tracks = field(root, "tracks", true);
     if (!tracks.isArray()) {
         bad("the field tracks is not an array");
@@ -449,13 +456,14 @@ std::vector<SourceMeta> parseFlacMeta(const uint8_t *data, size_t size, std::str
     return out;
 }
 
-std::vector<uint8_t> serializeFlacMeta(const std::vector<SourceMeta> &tracks, const char *codec, const std::string &medium, const FileCover &cover)
+std::vector<uint8_t> serializeFlacMeta(const std::vector<SourceMeta> &tracks, const char *codec, const std::string &medium, const FileCover &cover, const std::vector<HistoryEntry> &history)
 {
     std::string out = std::string("{\"format\":\"rfx\",\"codec\":\"") + codec + "\",\"version\":1";
     if (!medium.empty()) {
         out += ",\"medium\":" + jsonQuote(medium);
     }
     putCover(out, cover);
+    putHistory(out, history);
     out += ",\"tracks\":[";
     for (size_t i = 0; i < tracks.size(); ++i) {
         if (i) {
@@ -606,6 +614,24 @@ FileCover parseCover(const QJsonObject &root)
         c.linkUrl = link.toString().toStdString();
     }
     return c;
+}
+
+std::vector<HistoryEntry> parseHistoryField(const QJsonObject &root)
+{
+    const QJsonValue v = field(root, "history", false);
+    if (!v.isArray()) {
+        return {};
+    }
+    const QByteArray json = QJsonDocument(v.toArray()).toJson(QJsonDocument::Compact);
+    return parseHistoryJson(std::string(json.constData(), static_cast<size_t>(json.size())));
+}
+
+// Written only when there is one, so that a file without a history is the same bytes as before.
+void putHistory(std::string &out, const std::vector<HistoryEntry> &history)
+{
+    if (!history.empty()) {
+        out += ",\"history\":" + historyJson(history);
+    }
 }
 
 // Written only when there is one, so that a file without them is the same bytes as before.
@@ -777,4 +803,43 @@ void SourceMeta::apply(const InfoEdit &edit)
         signal = *edit.signal;
     }
 }
+} // namespace rfx
+
+namespace rfx {
+
+std::string describeHistory(const std::vector<HistoryEntry> &history)
+{
+    if (history.empty()) {
+        return std::string();
+    }
+    std::string out = "  history:\n";
+    for (const HistoryEntry &e : history) {
+        out += "    " + describeHistoryEntry(e) + "\n";
+    }
+    return out;
+}
+
+void putHistoryYaml(Node &doc, const std::vector<HistoryEntry> &history)
+{
+    if (history.empty()) {
+        return;
+    }
+    Node list = Node::array();
+    for (const HistoryEntry &e : history) {
+        Node n = Node::object();
+        n.set("tool", Node::string(e.tool));
+        n.set("version", Node::string(e.version));
+        n.set("command", Node::string(e.command));
+        if (!e.via.empty()) {
+            n.set("via", Node::string(e.via));
+        }
+        n.set("time", Node::string(e.time));
+        if (!e.detail.empty()) {
+            n.set("detail", Node::string(e.detail));
+        }
+        list.push(n);
+    }
+    doc.set("history", list);
+}
+
 } // namespace rfx

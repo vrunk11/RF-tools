@@ -12,6 +12,7 @@
  ******************************************************************************/
 
 #include "error.h"
+#include "history.h"
 #include "requantize.h"
 
 #include <QCommandLineOption>
@@ -65,6 +66,7 @@ int main(int argc, char *argv[])
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName("rf-requantize");
     QCoreApplication::setApplicationVersion(QStringLiteral(APP_VERSION " (" APP_BRANCH " " APP_COMMIT ")"));
+    rfx::setHistoryContext("rf-requantize", QCoreApplication::applicationVersion().toStdString());
 
     QCommandLineParser parser;
     parser.setApplicationDescription(

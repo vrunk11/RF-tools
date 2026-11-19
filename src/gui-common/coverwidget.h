@@ -36,6 +36,8 @@ public:
     void setRoom(const QSize &room);
     bool hasPicture() const { return !m_picture.isNull(); }
     QSize pictureSize() const { return m_picture.size(); }
+    // Scale the picture up as well, to fill the room (by default it is only scaled down)
+    void setFill(bool fill) { m_fill = fill; fit(); }
     QString link() const { return m_link; }
 
 signals:
@@ -55,6 +57,7 @@ private:
     QString m_link;
     QString m_source;
     QSize m_room{360, 220};
+    bool m_fill = false;
 };
 
 #endif // COVERWIDGET_H

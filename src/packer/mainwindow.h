@@ -19,6 +19,8 @@
 
 class AppearanceMenus;
 class QComboBox;
+class QFrame;
+class QLabel;
 class CoverWidget;
 class QDoubleSpinBox;
 class QSpinBox;
@@ -40,6 +42,10 @@ public:
     Document *document() { return &m_doc; }
     // Open an .rfx file (the list starts from its tracks) or add captures to the list. False when something could not be read.
     bool openArchive(const QString &path);
+    // Write the changes in the opened file itself when they are metadata only (Document::canUpdate); false, with a message, when it cannot be done.
+    bool updateFile();
+    // The history of the opened file, one line for each entry (empty for a new list).
+    QStringList historyLines() const;
     bool addCaptures(const QStringList &paths);
     // The track whose information is shown (-1: none).
     void pick(int index);
@@ -64,8 +70,10 @@ public:
     void syncSource();
     // The cover block shows what the list says of the cover; a change in it goes to the list.
     void syncCover();
+    void showHistory();
     void pickCover();
-    void editCoverAddresses();
+    void chooseCoverSource();
+    void chooseCoverLink();
     // Check the tracks of the opened file (only: the track of the file with that number) against the checksums it keeps, by decoding them. Says what it
     // found, unless quiet; true when all is as packed.
     bool verify(std::optional<size_t> only, bool quiet = false);
@@ -125,10 +133,14 @@ private:
     QComboBox *m_source = nullptr;
     // The cover of the whole file: the picture, where it is when it is not in the file, and the link that opens from it.
     CoverWidget *m_coverView = nullptr;
-    QPushButton *m_coverPick = nullptr;
-    QPushButton *m_coverClear = nullptr;
-    QLineEdit *m_coverUrl = nullptr;
-    QLineEdit *m_linkUrl = nullptr;
+    QFrame *m_coverBox = nullptr;
+    QLabel *m_coverText = nullptr;
+    QPushButton *m_coverSet = nullptr;
+    QPushButton *m_coverSource = nullptr;
+    QPushButton *m_coverLink = nullptr;
+    QPushButton *m_coverDrop = nullptr;
+    QPushButton *m_updateButton = nullptr;
+    QAction *m_historyAction = nullptr;
     // The person said to read a capture whose source is not said as a LaserDisc one, while this list is open (nothing is written in the file for it).
     bool m_assumeLaserdisc = false;
     QLineEdit *m_reference = nullptr;

@@ -13,6 +13,7 @@
 #include "archive.h"
 #include "capture.h"
 #include "capturedialog.h"
+#include "coverwidget.h"
 #include "deviationview.h"
 #include "error.h"
 #include "ffmpeg.h"
@@ -280,11 +281,33 @@ MainWindow::MainWindow() : m_session(new Session(this))
     panelRow->addStretch();
     panelRow->addWidget(m_panelTrack);
     panelRow->addWidget(panelClose);
+    // The cover of the file, above what is known of the track, as ld-stacker-gui and ld-analyse show it: in a sunken frame with no margin round it, the picture
+    // whole and filling the width of the panel; nothing is shown for a file that says none.
+    m_coverFrame = new QFrame(m_panel);
+    m_coverFrame->setObjectName(QStringLiteral("coverFrame"));
+    m_coverFrame->setFrameShape(QFrame::StyledPanel);
+    m_coverFrame->setFrameShadow(QFrame::Sunken);
+    m_coverFrame->setBackgroundRole(QPalette::Base);
+    m_coverFrame->setAutoFillBackground(true);
+    auto *coverLayout = new QVBoxLayout(m_coverFrame);
+    coverLayout->setContentsMargins(0, 0, 0, 0);
+    m_coverView = new CoverWidget(m_coverFrame);
+    m_coverView->setObjectName(QStringLiteral("coverView"));
+    m_coverView->setFill(true);
+    coverLayout->addWidget(m_coverView, 0, Qt::AlignHCenter);
+    m_coverFrame->hide();
+    m_panel->installEventFilter(this);
+    connect(m_session, &Session::opened, this, [this] { refreshCover(); });
+    connect(m_session, &Session::closed, this, [this] { refreshCover(); });
+    connect(m_session, &Session::changed, this, [this] { refreshCover(); });
+    connect(m_session, &Session::tracksChanged, this, [this] { refreshCover(); });
     m_metadata = new MetadataPanel(m_session, m_panel);
     m_metadata->setObjectName(QStringLiteral("metadataPanel"));
     m_metadata->setFrameShape(QFrame::StyledPanel);
     m_metadata->setFrameShadow(QFrame::Sunken);
     panelLayout->addWidget(panelHead);
+    panelLayout->addWidget(m_coverFrame);
+
     panelLayout->addWidget(m_metadata, 1);
     m_verifyTrack = new QPushButton(tr("Check this track"), m_panel);
     m_verifyTrack->setObjectName(QStringLiteral("verifyTrack"));
@@ -1892,6 +1915,7 @@ bool MainWindow::rewriteFile(const QString &path, const std::map<size_t, rfx::Tr
             rfx::PackOptions options;
             options.order = rfx::OrderMode::Given;
             options.medium = medium;
+            options.historyCommand = "edit";
             if (cover) {
                 options.cover = rfx::checkedCover(*cover);   // (an address that is not valid stops the writing, with the reason)
             }
@@ -2035,6 +2059,36 @@ void MainWindow::fixStandards()
         m_session->resumeCurves();
     }
 }
+// The cover of the file the selected track is in: read again only when it changes (the views call this at every move of the cursor).
+void MainWindow::refreshCover()
+{
+    const int k = m_session->isOpen() ? m_session->selected() : -1;
+    const rfx::FileCover cover = k >= 0 ? m_session->coverOf(k) : rfx::FileCover();
+    const QString path = k >= 0 ? m_session->sourcePath(k) : QString();
+    const QString key = cover.any() ? path + QLatin1Char('|') + QString::number(cover.image.size()) + QLatin1Char('|') + QString::fromStdString(cover.imageUrl) + QLatin1Char('|') + QString::fromStdString(cover.linkUrl) : QString();
+    // (the room is the width of the panel, less its margins and the border of the frame)
+    m_coverView->setRoom(QSize(std::max(120, m_panel->width() - 20), 300));
+    if (key == m_coverKey) {
+        return;
+    }
+    m_coverKey = key;
+    if (key.isEmpty()) {
+        m_coverView->setContent(QByteArray(), QString(), QString(), QString());
+    } else {
+        m_coverView->setContent(QByteArray(reinterpret_cast<const char *>(cover.image.data()), static_cast<qsizetype>(cover.image.size())), QString::fromStdString(cover.imageUrl),
+                                QString::fromStdString(cover.linkUrl), path);
+    }
+    m_coverFrame->setVisible(!m_coverView->isHidden());
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_panel && event->type() == QEvent::Resize) {
+        refreshCover();
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     if (confirmCurves()) {

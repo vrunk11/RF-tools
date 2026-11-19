@@ -454,22 +454,29 @@ std::vector<RequantizeResult> runRequantize(const RequantizeJob &job)
             }
             // The variant of the input is kept: FLAC stays FLAC and raw stays raw.
             std::string stored;
+            std::vector<HistoryEntry> history;
             FileCover cover;
             std::string medium;
-            readFlacMeta(job.input, &stored, &medium, &cover);
+            readFlacMeta(job.input, &stored, &medium, &cover, &history);
             options.medium = medium;   // (what was captured is said of the file, and stays)
             options.cover = cover;
+            options.history = historyAfter({&history}, newHistoryEntry("requantize", std::to_string(tracks.size()) + (tracks.size() == 1 ? " track requantized" : " tracks requantized")));
             packFlac(inputs, job.output, options, stored == "raw" ? StoredCodec::Raw : StoredCodec::Flac);
         } else {
             std::vector<size_t> places;
             for (const Track &t : tracks) {
                 places.push_back(t.place);
             }
+            PackOptions requantized = job.pack;
+            if (requantized.historyCommand.empty()) {
+                requantized.historyCommand = "requantize";
+                requantized.historyDetail = std::to_string(tracks.size()) + (tracks.size() == 1 ? " track requantized" : " tracks requantized");
+            }
             std::optional<double> rateHz;
             if (job.rateMhz) {
                 rateHz = *job.rateMhz * kMegahertz;
             }
-            packedTracks = packCapturesLike(inputs, job.input, places, job.output, job.pack, rateHz);
+            packedTracks = packCapturesLike(inputs, job.input, places, job.output, requantized, rateHz);
         }
     } else if (output.kind == OutKind::Flac || output.kind == OutKind::Ldf) {
         encodeFlac(packed.front(), job.output, output.kind == OutKind::Ldf, tracks.front().rateHz, job.flacCompression, tags);

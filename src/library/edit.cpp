@@ -59,6 +59,20 @@ void checkTracks(const QString &archive, size_t tracks, const std::vector<size_t
 
 } // namespace
 
+// What the history says of the writing of an archive from picks: how many tracks, and from how many files.
+std::string editDetail(const std::vector<Pick> &picks, size_t files)
+{
+    size_t fresh = 0;
+    for (const Pick &p : picks) {
+        fresh += p.fromArchive ? 0 : 1;
+    }
+    std::string out = std::to_string(picks.size()) + (picks.size() == 1 ? " track" : " tracks");
+    if (files > 0) {
+        out += " from " + std::to_string(files) + (files == 1 ? " file" : " files");
+    }
+    return fresh > 0 ? out + ", " + std::to_string(fresh) + " new" : out;
+}
+
 void assembleArchives(const std::vector<QString> &archives, const std::vector<Pick> &picks, const QString &output,
                       const PackOptions &requested, std::optional<size_t> recodeFrom)
 {
@@ -108,6 +122,20 @@ void assembleArchives(const std::vector<QString> &archives, const std::vector<Pi
             }
         }
         o.cover = from.size() == 1 ? opened[*from.begin()]->meta().cover : FileCover();
+    }
+    // The history: the histories of the files the tracks come from (in the order of the files), then what is done now.
+    if (!o.history) {
+        std::set<size_t> used;
+        for (const Pick &p : picks) {
+            if (p.fromArchive && p.arch < opened.size()) {
+                used.insert(p.arch);
+            }
+        }
+        std::vector<const std::vector<HistoryEntry> *> from;
+        for (const size_t a : used) {
+            from.push_back(&opened[a]->meta().history);
+        }
+        o.history = historyFor(o, "edit", from, editDetail(picks, archives.size()));
     }
     o.order = OrderMode::Given;
     o.format = "auto";
@@ -205,6 +233,7 @@ void assembleArchives(const std::vector<QString> &archives, const std::vector<Pi
             meta.segment = segment;
             meta.medium = o.medium.value_or(std::string());
             meta.cover = o.cover.value_or(FileCover());
+            meta.history = o.history.value_or(std::vector<HistoryEntry>());
             std::set<std::string> names;
             for (size_t k = 0; k < specs.size(); ++k) {
                 SourceMeta m = *specs[k].carry;
@@ -319,6 +348,79 @@ std::vector<Pick> pickAll(const std::vector<QString> &archives)
         }
     }
     return picks;
+}
+
+} // namespace rfx
+
+namespace rfx {
+
+bool changesMetadataOnly(const TrackEdit &edit)
+{
+    return !edit.recode && !edit.level;
+}
+
+void updateMetadata(const QString &path, const std::map<size_t, TrackEdit> &edits, const std::optional<std::string> &medium, const std::optional<FileCover> &cover)
+{
+    if (isFlacArchive(path)) {
+        throw Error("the FLAC and raw variant is written again to change its metadata: " + path.toStdString());
+    }
+    ArchiveMeta meta = Archive(path).meta();
+    std::string said;
+    const auto say = [&said](const std::string &what) { said += (said.empty() ? "" : "; ") + what; };
+    for (const auto &change : edits) {
+        if (change.first >= meta.sources.size()) {
+            throw Error("the track " + std::to_string(change.first) + " is not in the file");
+        }
+        const TrackEdit &e = change.second;
+        if (!changesMetadataOnly(e)) {
+            throw Error("a change that codes a track again cannot be made in the file's place");
+        }
+        SourceMeta &sm = meta.sources[change.first];
+        if (e.name) {
+            sm.name = *e.name;
+        }
+        if (e.rateHz) {
+            sm.rateHz = *e.rateHz;
+        }
+        if (e.notes) {
+            sm.notes = *e.notes;
+        }
+        if (e.bits) {
+            sm.bits = *e.bits;
+        }
+        if (e.sidecars) {
+            sm.sidecars = *e.sidecars;
+        }
+        sm.apply(e.info);
+        std::string fields;
+        const auto field =[&fields](bool changed, const char *name) {
+            if (changed) {
+                fields += (fields.empty() ? "" : ", ") + std::string(name);
+            }
+        };
+        field(e.name.has_value(), "name");
+        field(e.rateHz.has_value(), "rate");
+        field(e.notes.has_value(), "notes");
+        field(e.bits.has_value(), "bits");
+        field(e.sidecars.has_value(), "sidecar files");
+        field(e.info.any(), "disc and signal");
+        if (!fields.empty()) {
+            say("track " + std::to_string(change.first) + ": " + fields);
+        }
+    }
+    if (medium && *medium != meta.medium) {
+        say("source");
+        meta.medium = *medium;
+    }
+    if (cover) {
+        const FileCover checked = checkedCover(*cover);
+        if (!(checked == meta.cover)) {
+            say("cover");
+        }
+        meta.cover = checked;
+    }
+    meta.history.push_back(newHistoryEntry("metadata", said));
+    appendMetadata(path, meta);
 }
 
 } // namespace rfx

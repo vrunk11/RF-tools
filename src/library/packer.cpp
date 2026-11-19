@@ -439,6 +439,7 @@ std::unique_ptr<PreparedPack> prepareCaptures(const std::vector<QString> &given,
     ArchiveMeta &meta = prepared->meta;
     meta.medium = o.medium.value_or(std::string());
     meta.cover = o.cover.value_or(FileCover());
+    meta.history = o.history.value_or(std::vector<HistoryEntry>());
     meta.segment = o.segment;
     if (meta.segment == 0) {
         throw Error("the segment size must be positive");
@@ -787,11 +788,31 @@ std::vector<PackedTrack> writePrepared(PreparedPack &prepared, const QString &ou
     return report;
 }
 
+// What the history says of a pack: the names of the captures (at most a few).
+std::string packDetail(const std::vector<QString> &inputs)
+{
+    std::string out = std::to_string(inputs.size()) + (inputs.size() == 1 ? " capture: " : " captures: ");
+    for (size_t i = 0; i < inputs.size() && i < 4; ++i) {
+        out += (i ? ", " : "") + QFileInfo(inputs[i]).fileName().toStdString();
+    }
+    return inputs.size() > 4 ? out + ", ..." : out;
+}
+
+std::vector<HistoryEntry> historyFor(const PackOptions &o, const std::string &defaultCommand, const std::vector<const std::vector<HistoryEntry> *> &from, const std::string &defaultDetail)
+{
+    if (o.history) {
+        return *o.history;
+    }
+    return historyAfter(from, newHistoryEntry(o.historyCommand.empty() ? defaultCommand : o.historyCommand, o.historyDetail.empty() ? defaultDetail : o.historyDetail));
+}
+
 std::vector<PackedTrack> packCaptures(const std::vector<QString> &inputs, const QString &output, const PackOptions &options)
 {
+    PackOptions o = options;
+    o.history = historyFor(o, "pack", {}, packDetail(inputs));
     const std::vector<PackSpec> specs(inputs.size());
-    std::unique_ptr<PreparedPack> prepared = prepareCaptures(inputs, specs, {}, output, options);
-    return writePrepared(*prepared, output, options, std::vector<std::optional<CopiedTrack>>(inputs.size()));
+    std::unique_ptr<PreparedPack> prepared = prepareCaptures(inputs, specs, {}, output, o);
+    return writePrepared(*prepared, output, o, std::vector<std::optional<CopiedTrack>>(inputs.size()));
 }
 
 std::vector<PackedTrack> packCapturesLike(const std::vector<QString> &inputs, const QString &archivePath, const std::vector<size_t> &tracks,
@@ -809,6 +830,8 @@ std::vector<PackedTrack> packCapturesLike(const std::vector<QString> &inputs, co
     if (!likeOptions.cover) {
         likeOptions.cover = like.meta().cover;
     }
+    // (the history of the archive it is made like, and what this does)
+    likeOptions.history = historyFor(likeOptions, "recode", {&like.meta().history}, packDetail(inputs));
     std::map<size_t, size_t> placeOf;
     for (size_t k = 0; k < tracks.size(); ++k) {
         if (tracks[k] >= sources.size()) {

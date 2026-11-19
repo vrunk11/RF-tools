@@ -14,6 +14,7 @@
 #include "error.h"
 #include "convert.h"
 #include "flacmode.h"
+#include "history.h"
 #include "opencl.h"
 #include "packer.h"
 #include "rfsync.h"
@@ -206,6 +207,7 @@ void testTwoCapturesWithReference()
         rfx::cl::Device::get();
         rfx::PackOptions gpuOptions = options;
         gpuOptions.device = rfx::Device::Gpu;
+        gpuOptions.history = rfx::Archive(archive).meta().history;   // (the time of the entry is the time of the writing: the same entry, to compare the bytes)
         const QString onGpu = dir.filePath("two_gpu.rfx");
         rfx::packCaptures({dir.filePath("a.ddd.s16"), dir.filePath("b.ddd.s16")}, onGpu, gpuOptions);
         CHECK(readAll(onGpu) == readAll(archive));
@@ -783,6 +785,50 @@ void testCover()
     rfx::packCapturesLike({dir.filePath("b.ddd.s16")}, covered, {0}, dir.filePath("like.rfx"), testOptions(), std::nullopt);
     CHECK(coverOf(dir.filePath("like.rfx")) == good);
 
+    // Update in the file's place: what a person changed of the metadata is added at the end of the file as a newer copy (the last one counts), nothing is copied or coded
+    // again, the samples are as they were, and a file written again from it has the new metadata and none of the old
+    {
+        const QString file = dir.filePath("in-place.rfx");
+        CHECK(QFile::copy(covered, file));
+        const qint64 before = QFileInfo(file).size();
+        std::map<size_t, rfx::TrackEdit> edits;
+        edits[0].notes = std::string("said afterwards");
+        edits[0].info.reference = std::string("LD-1234");
+        rfx::FileCover next = good;
+        next.linkUrl = "https://example.org/";
+        rfx::updateMetadata(file, edits, std::string("ld"), next);
+        const rfx::ArchiveMeta &m = rfx::Archive(file).meta();
+        CHECK(m.sources[0].notes == "said afterwards" && m.sources[0].reference == "LD-1234" && m.medium == "ld" && m.cover == next);
+        CHECK(QFileInfo(file).size() - before < 4096 + static_cast<qint64>(good.image.size()) * 2);
+        CHECK(rfx::verifyArchive(file).front().ok);
+        // (the last copy counts)
+        std::map<size_t, rfx::TrackEdit> again;
+        again[0].notes = std::string();
+        rfx::updateMetadata(file, again, std::nullopt, std::nullopt);
+        CHECK(rfx::Archive(file).meta().sources[0].notes.empty() && rfx::Archive(file).meta().sources[0].reference == "LD-1234");
+        // (written again from it, it is the one copy of the metadata, the newest)
+        rfx::assembleArchives({file}, rfx::pickAll({file}), dir.filePath("from-in-place.rfx"), testOptions(), std::nullopt);
+        CHECK(rfx::Archive(dir.filePath("from-in-place.rfx")).meta().sources[0].reference == "LD-1234");
+        CHECK(rfx::Archive(dir.filePath("from-in-place.rfx")).meta().cover == next);
+        // (what cannot be said in the metadata alone, and a track that is not there, write nothing)
+        std::map<size_t, rfx::TrackEdit> recode;
+        recode[0].recode = true;
+        const qint64 size = QFileInfo(file).size();
+        bool refusedRecode = false;
+        bool refusedTrack = false;
+        try {
+            rfx::updateMetadata(file, recode, std::nullopt, std::nullopt);
+        } catch (const rfx::Error &) {
+            refusedRecode = true;
+        }
+        try {
+            rfx::updateMetadata(file, {{7, rfx::TrackEdit()}}, std::nullopt, std::nullopt);
+        } catch (const rfx::Error &) {
+            refusedTrack = true;
+        }
+        CHECK(refusedRecode && refusedTrack && QFileInfo(file).size() == size);
+    }
+
     // the command line: --cover reads a file, tag changes the field it is given and leaves the others, an empty value takes it away
     const auto run = [](const QStringList &args, QString *out = nullptr) {
         QProcess p;
@@ -827,6 +873,108 @@ void testCover()
     CHECK(copied == good);
 }
 
+// The history of a file (specification 3.3): every tool that writes or changes one adds an entry (the program, its version, what it did, when), the entries of the files a
+// file is made from are carried over (once each) before it, an entry of another tool is never changed (it is written back as it was read, with the members this program
+// does not know), the metadata updated in the file's place add theirs, and the FLAC and raw variant keeps it the same way.
+void testHistory()
+{
+    rfx::setHistoryContext("rfx-test", "9.9", {"pack", "-o", "x.rfx"});
+    const rfx::HistoryEntry one = rfx::newHistoryEntry("pack", "a detail");
+    CHECK(one.tool == "rfx-test" && one.version == "9.9" && one.command == "pack" && one.detail == "a detail" && one.arguments.size() == 3);
+    CHECK(one.time.size() == 20 && one.time.back() == 'Z' && one.time[10] == 'T');   // (UTC, ISO 8601: 2026-11-18T21:25:51Z)
+    // (the JSON, read back)
+    const std::vector<rfx::HistoryEntry> back = rfx::parseHistoryJson(rfx::historyJson({one}));
+    CHECK(back.size() == 1 && back[0] == one);
+    // (an entry of another tool is kept as it was, with what this program does not know of it, and the entries that are not objects are left out)
+    const std::string foreign = "[{\"tool\":\"ld-container\",\"version\":\"1\",\"command\":\"stack\",\"time\":\"2026-01-02T03:04:05Z\",\"files\":[\"a.tbc\"],\"dropouts\":12},3,\"x\"]";
+    const std::vector<rfx::HistoryEntry> others = rfx::parseHistoryJson(foreign);
+    CHECK(others.size() == 1 && others[0].tool == "ld-container" && others[0].command == "stack");
+    CHECK(rfx::historyJson(others).find("\"dropouts\":12") != std::string::npos);
+    // (a file made from files: theirs in order, an entry that is in two of them once, then its own)
+    const rfx::HistoryEntry two = rfx::newHistoryEntry("tag");
+    const std::vector<rfx::HistoryEntry> a = {others[0], one};
+    const std::vector<rfx::HistoryEntry> b = {others[0], two};
+    const std::vector<rfx::HistoryEntry> merged = rfx::historyAfter({&a, &b}, rfx::newHistoryEntry("merge"));
+    CHECK(merged.size() == 4 && merged[0].tool == "ld-container" && merged[1] == one && merged[2] == two && merged[3].command == "merge");
+
+    QTemporaryDir dir;
+    const size_t samples = 1500000;
+    writeFile(dir.filePath("a.ddd.s16"), duplicatorCapture(samples, 0, 1));
+    writeFile(dir.filePath("b.ddd.s16"), duplicatorCapture(samples, 5, 2));
+    // pack: one entry, from the program that is writing
+    const QString packed = dir.filePath("packed.rfx");
+    rfx::packCaptures({dir.filePath("a.ddd.s16")}, packed, testOptions());
+    {
+        const std::vector<rfx::HistoryEntry> h = rfx::Archive(packed).meta().history;
+        CHECK(h.size() == 1 && h[0].command == "pack" && h[0].tool == "rfx-test" && h[0].version == "9.9");
+        CHECK(h[0].detail.find("a.ddd.s16") != std::string::npos);
+        CHECK(rfx::archiveInfo(packed).find("history:") != std::string::npos && rfx::archiveInfo(packed).find("(pack)") != std::string::npos);
+        CHECK(rfx::archiveYaml(packed).find("command: \"pack\"") != std::string::npos);
+    }
+    // edits: the history of the file, then what was done (and what the caller calls it)
+    rfx::PackOptions tagging = testOptions();
+    tagging.historyCommand = "tag";
+    tagging.info.reference = std::string("LD-1");
+    const QString tagged = dir.filePath("tagged.rfx");
+    rfx::assembleArchives({packed}, rfx::pickAll({packed}), tagged, tagging, std::nullopt);
+    {
+        const std::vector<rfx::HistoryEntry> h = rfx::Archive(tagged).meta().history;
+        CHECK(h.size() == 2 && h[0].command == "pack" && h[1].command == "tag");
+    }
+    // (not called anything: it is an edit)
+    rfx::assembleArchives({tagged}, rfx::pickAll({tagged}), dir.filePath("edited.rfx"), testOptions(), std::nullopt);
+    CHECK(rfx::Archive(dir.filePath("edited.rfx")).meta().history.size() == 3 && rfx::Archive(dir.filePath("edited.rfx")).meta().history[2].command == "edit");
+    // merge: the histories of both, the one they share once
+    const QString other = dir.filePath("other.rfx");
+    rfx::packCaptures({dir.filePath("b.ddd.s16")}, other, testOptions());
+    rfx::PackOptions merging = testOptions();
+    merging.historyCommand = "merge";
+    rfx::assembleArchives({tagged, other}, rfx::pickAll({tagged, other}), dir.filePath("merged.rfx"), merging, std::nullopt);
+    {
+        const std::vector<rfx::HistoryEntry> h = rfx::Archive(dir.filePath("merged.rfx")).meta().history;
+        CHECK(h.size() == 4 && h[0].command == "pack" && h[1].command == "tag" && h[2].command == "pack" && h[3].command == "merge");
+    }
+    // a history that was written by another tool is not changed by this one
+    {
+        rfx::PackOptions foreignOptions = testOptions();
+        foreignOptions.history = others;
+        const QString file = dir.filePath("foreign.rfx");
+        rfx::packCaptures({dir.filePath("a.ddd.s16")}, file, foreignOptions);
+        rfx::assembleArchives({file}, rfx::pickAll({file}), dir.filePath("foreign2.rfx"), testOptions(), std::nullopt);
+        const std::vector<rfx::HistoryEntry> h = rfx::Archive(dir.filePath("foreign2.rfx")).meta().history;
+        CHECK(h.size() == 2 && h[0].tool == "ld-container" && rfx::historyEntryJson(h[0]).find("\"dropouts\":12") != std::string::npos && h[1].command == "edit");
+    }
+    // update in the file's place: one entry for it, saying what it changed (the file is not copied)
+    {
+        const QString file = dir.filePath("history-in-place.rfx");
+        CHECK(QFile::copy(tagged, file));
+        std::map<size_t, rfx::TrackEdit> edits;
+        edits[0].notes = std::string("a note");
+        rfx::updateMetadata(file, edits, std::string("ld"), std::nullopt);
+        const std::vector<rfx::HistoryEntry> h = rfx::Archive(file).meta().history;
+        CHECK(h.size() == 3 && h[2].command == "metadata" && h[2].detail.find("track 0: notes") != std::string::npos && h[2].detail.find("source") != std::string::npos);
+        CHECK(rfx::verifyArchive(file).front().ok);
+        // (a file with no history says none: nothing is written for it, the same bytes as before)
+        rfx::ArchiveMeta bare = rfx::Archive(file).meta();
+        bare.history.clear();
+        const std::vector<uint8_t> bytes = rfx::serializeMeta(bare);
+        CHECK(std::string(bytes.begin(), bytes.end()).find("history") == std::string::npos);
+    }
+    // the FLAC and raw variant
+    {
+        const QString raw = dir.filePath("history-raw.rfx");
+        rfx::packFlac({dir.filePath("a.ddd.s16")}, raw, testOptions(), rfx::StoredCodec::Raw);
+        std::vector<rfx::HistoryEntry> h;
+        rfx::readFlacMeta(raw, nullptr, nullptr, nullptr, &h);
+        CHECK(h.size() == 1 && h[0].command == "pack");
+        CHECK(rfx::flacInfo(raw).find("history:") != std::string::npos);
+        rfx::assembleArchives({raw}, rfx::pickAll({raw}), dir.filePath("history-raw2.rfx"), testOptions(), std::nullopt);
+        h.clear();
+        rfx::readFlacMeta(dir.filePath("history-raw2.rfx"), nullptr, nullptr, nullptr, &h);
+        CHECK(h.size() == 2 && h[0].command == "pack" && h[1].command == "edit");
+    }
+}
+
 int main()
 
 {
@@ -839,6 +987,7 @@ int main()
     testCommandLine();
     testMedium();
     testCover();
+    testHistory();
     if (failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

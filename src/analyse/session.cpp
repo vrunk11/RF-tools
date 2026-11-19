@@ -1054,7 +1054,7 @@ int Session::saveSpeedCurves(QString *error)
                 }
             }
             if (!curves.empty()) {
-                rfx::savePass0(m_sources[s].reader->path(), curves);
+                rfx::savePass0(m_sources[s].reader->path(), curves, true);
                 kept += static_cast<int>(curves.size());
                 std::lock_guard<std::mutex> lock(m_overviewMutex);
                 for (size_t k = 0; k < m_tracks.size() && k < m_rfSaved.size(); ++k) {
@@ -1459,6 +1459,14 @@ std::string Session::mediumOf(int k) const
         return std::string();
     }
     return m_sources[static_cast<size_t>(m_tracks[static_cast<size_t>(k)].source)].reader->meta().medium;
+}
+
+std::vector<rfx::HistoryEntry> Session::historyOf(int k) const
+{
+    if (k < 0 || k >= trackCount()) {
+        return {};
+    }
+    return m_sources[static_cast<size_t>(m_tracks[static_cast<size_t>(k)].source)].reader->meta().history;
 }
 
 rfx::FileCover Session::coverOf(int k) const

@@ -26,6 +26,8 @@
 
 class AppearanceMenus;
 class DeviationBlock;
+class QFrame;
+class CoverWidget;
 class MetadataPanel;
 class QAbstractButton;
 class QActionGroup;
@@ -129,9 +131,11 @@ protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void buildMenus();
+    void refreshCover();
     QWidget *buildCombined();
     void buildLanes();
     QCheckBox *alignBox(QWidget *parent);
@@ -187,6 +191,10 @@ private:
     TrackList *m_tracks = nullptr;
     QWidget *m_panel = nullptr;
     MetadataPanel *m_metadata = nullptr;
+    // The cover of the file the selected track is in, above the metadata (as in ld-stacker-gui), and what it was made from (to read it again only when it changes).
+    QFrame *m_coverFrame = nullptr;
+    CoverWidget *m_coverView = nullptr;
+    QString m_coverKey;
     QLabel *m_panelTrack = nullptr;
     QTabBar *m_tabs = nullptr;
     QWidget *m_modeBox = nullptr;

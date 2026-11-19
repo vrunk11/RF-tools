@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "history.h"
 #include "predictor.h"
 #include "sampleformat.h"
 
@@ -112,6 +113,9 @@ std::string describeInfo(const SourceMeta &sm);
 std::string describeCover(const FileCover &cover);
 // The same in the YAML of `rfx info --yaml` (the picture itself is not in it: its type and size are).
 void putCoverYaml(class Node &doc, const FileCover &cover);
+// The history as lines for `rfx info` ("  history:" then one line for each entry; empty when there is none), and in the YAML of `rfx info --yaml`.
+std::string describeHistory(const std::vector<HistoryEntry> &history);
+void putHistoryYaml(class Node &doc, const std::vector<HistoryEntry> &history);
 
 struct SourceMeta
 {
@@ -191,6 +195,8 @@ struct ArchiveMeta
     std::string medium;
     // The picture of the disc and its addresses, of the whole file (empty when not said).
     FileCover cover;
+    // What each tool did to the file, oldest first (specification 3.3); empty when nothing is said.
+    std::vector<HistoryEntry> history;
     std::vector<SourceMeta> sources;
 };
 
@@ -201,8 +207,8 @@ std::vector<uint8_t> serializeMeta(const ArchiveMeta &meta);
 // The metadata of the FLAC variant (the attachment rfx.json, specification 9): one
 // entry per audio track, with the predictor fields zero or empty.
 // The variant stores its tracks as FLAC (`codec` "flac") or as raw PCM (`codec` "raw"); parse says which in `codecOut`.
-std::vector<SourceMeta> parseFlacMeta(const uint8_t *data, size_t size, std::string *codecOut = nullptr, std::string *mediumOut = nullptr, FileCover *coverOut = nullptr);
-std::vector<uint8_t> serializeFlacMeta(const std::vector<SourceMeta> &tracks, const char *codec = "flac", const std::string &medium = std::string(), const FileCover &cover = FileCover());
+std::vector<SourceMeta> parseFlacMeta(const uint8_t *data, size_t size, std::string *codecOut = nullptr, std::string *mediumOut = nullptr, FileCover *coverOut = nullptr, std::vector<HistoryEntry> *historyOut = nullptr);
+std::vector<uint8_t> serializeFlacMeta(const std::vector<SourceMeta> &tracks, const char *codec = "flac", const std::string &medium = std::string(), const FileCover &cover = FileCover(), const std::vector<HistoryEntry> &history = {});
 
 // Lower-case hex of `bytes`.
 std::string toHex(const uint8_t *bytes, size_t size);

@@ -119,7 +119,7 @@ void CoverWidget::fit()
         return;
     }
     const QSize room(std::max(100, m_room.width()), m_room.height());
-    const QPixmap shown = (m_picture.width() > room.width() || m_picture.height() > room.height()) ? m_picture.scaled(room, Qt::KeepAspectRatio, Qt::SmoothTransformation) : m_picture;
+    const QPixmap shown = (m_fill || m_picture.width() > room.width() || m_picture.height() > room.height()) ? m_picture.scaled(room, Qt::KeepAspectRatio, Qt::SmoothTransformation) : m_picture;
     m_image->setPixmap(shown);
     m_image->setFixedSize(shown.size());
     const QString target = !m_link.isEmpty() ? m_link : (isWeb(m_source) ? m_source : QString());

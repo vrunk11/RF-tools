@@ -9,6 +9,7 @@
  ******************************************************************************/
 
 #include "error.h"
+#include "history.h"
 #include "job.h"
 #include "mainwindow.h"
 
@@ -67,6 +68,7 @@ int main(int argc, char *argv[])
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/Graphics/256-rf-packer.png")));
     QCoreApplication::setOrganizationName(QStringLiteral("RF-tools"));
     QCoreApplication::setApplicationVersion(QStringLiteral(APP_VERSION " (" APP_BRANCH " " APP_COMMIT ")"));
+    rfx::setHistoryContext("rf-packer", QCoreApplication::applicationVersion().toStdString());
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Make an .rfx file from captures, or open one to read its metadata and change its tracks: add, remove, reorder, code again, edit the name, rate, files and notes."));

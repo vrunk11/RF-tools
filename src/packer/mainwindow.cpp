@@ -41,6 +41,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenuBar>
+#include <QInputDialog>
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QThread>
@@ -112,6 +113,10 @@ MainWindow::MainWindow()
     openButton->setObjectName(QStringLiteral("openButton"));
     openButton->setToolTip(tr("Load the tracks of an .rfx file into the list"));
     top->addWidget(m_processButton, 1);
+    m_updateButton = new QPushButton(tr("Update"), left);
+    m_updateButton->setObjectName(QStringLiteral("updateButton"));
+    m_updateButton->setToolTip(tr("Write the changes in the opened file itself, with no copy of it: possible when only metadata were changed (the name, the notes, the disc, the source, the cover). It is greyed when more than that changed (use Process)."));
+    top->addWidget(m_updateButton);
     top->addWidget(openButton, 1);
     m_codec = new QComboBox(left);
     m_codec->setObjectName(QStringLiteral("codecBox"));
@@ -171,41 +176,6 @@ MainWindow::MainWindow()
         m_doc.setMedium(m_source->currentData().toString());
     });
 
-    // The cover of the whole file: the picture (kept in the file, or looked for where the file says), and the web address that opens from it.
-    m_coverView = new CoverWidget(left);
-    m_coverView->setObjectName(QStringLiteral("coverView"));
-    m_coverView->setRoom(QSize(260, 150));
-    leftLayout->addWidget(m_coverView, 0, Qt::AlignHCenter);
-    auto *coverRow = new QHBoxLayout;
-    auto *coverLabel = new QLabel(tr("Cover"), left);
-    m_coverPick = new QPushButton(tr("Picture..."), left);
-    m_coverPick->setObjectName(QStringLiteral("coverPick"));
-    m_coverPick->setToolTip(tr("A picture of the disc (the sleeve, a photograph): a PNG or a JPEG of at most 800 pixels high is kept in the file; a bigger one is scaled down."));
-    m_coverClear = new QPushButton(tr("Remove"), left);
-    m_coverClear->setObjectName(QStringLiteral("coverClear"));
-    coverRow->addWidget(coverLabel);
-    coverRow->addWidget(m_coverPick, 1);
-    coverRow->addWidget(m_coverClear);
-    leftLayout->addLayout(coverRow);
-    m_coverUrl = new QLineEdit(left);
-    m_coverUrl->setObjectName(QStringLiteral("coverUrl"));
-    m_coverUrl->setPlaceholderText(tr("Where the picture is, if not in the file (a path or a web address)"));
-    m_coverUrl->setToolTip(tr("Used when the file keeps no picture. A path is relative to the folder of the .rfx file. A web address is never fetched by the programs."));
-    leftLayout->addWidget(m_coverUrl);
-    m_linkUrl = new QLineEdit(left);
-    m_linkUrl->setObjectName(QStringLiteral("linkUrl"));
-    m_linkUrl->setPlaceholderText(tr("Link opened from the picture (http:// or https://)"));
-    leftLayout->addWidget(m_linkUrl);
-    connect(m_coverPick, &QPushButton::clicked, this, &MainWindow::pickCover);
-    connect(m_coverClear, &QPushButton::clicked, this, [this] {
-        rfx::FileCover c = m_doc.cover();
-        c.image.clear();
-        c.imageType.clear();
-        m_doc.setCover(c);
-    });
-    connect(m_coverUrl, &QLineEdit::editingFinished, this, &MainWindow::editCoverAddresses);
-    connect(m_linkUrl, &QLineEdit::editingFinished, this, &MainWindow::editCoverAddresses);
-
     m_listScroll = new QScrollArea(left);
     m_listScroll->setWidgetResizable(true);
     m_listScroll->setFrameShape(QFrame::StyledPanel);
@@ -251,6 +221,54 @@ MainWindow::MainWindow()
     auto *infoLayout = new QVBoxLayout(m_info);
     infoLayout->setContentsMargins(0, 0, 0, 0);
     infoLayout->setSpacing(4);
+    // The cover of the file, above what is known of the track (as in ldx-packer): the picture whole in a frame that fits it, and what can be done with it.
+    m_coverBox = new QFrame(m_info);
+    m_coverBox->setObjectName(QStringLiteral("coverBox"));
+    m_coverBox->setFrameShape(QFrame::StyledPanel);
+    m_coverBox->setFrameShadow(QFrame::Sunken);
+    m_coverBox->setBackgroundRole(QPalette::Base);
+    m_coverBox->setAutoFillBackground(true);
+    auto *coverLayout = new QVBoxLayout(m_coverBox);
+    coverLayout->setContentsMargins(6, 6, 6, 6);
+    coverLayout->setSpacing(4);
+    m_coverView = new CoverWidget(m_coverBox);
+    m_coverView->setObjectName(QStringLiteral("coverView"));
+    m_coverView->setRoom(QSize(kInfoWidth - 34, 240));
+    coverLayout->addWidget(m_coverView, 0, Qt::AlignHCenter);
+    m_coverText = new QLabel(m_coverBox);
+    m_coverText->setObjectName(QStringLiteral("coverText"));
+    m_coverText->setForegroundRole(QPalette::PlaceholderText);
+    m_coverText->setWordWrap(true);
+    coverLayout->addWidget(m_coverText);
+    auto *coverButtons = new QHBoxLayout;
+    m_coverSet = new QPushButton(m_coverBox);
+    m_coverSet->setObjectName(QStringLiteral("coverSet"));
+    m_coverSource = new QPushButton(tr("Address…"), m_coverBox);
+    m_coverSource->setObjectName(QStringLiteral("coverSource"));
+    m_coverSource->setToolTip(tr("Keep the address of a picture (a web address, or a path of a file, relative to the folder of the .rfx file) instead of the picture itself. A web address is never fetched by the program."));
+    m_coverLink = new QPushButton(tr("Link…"), m_coverBox);
+    m_coverLink->setObjectName(QStringLiteral("coverLink"));
+    m_coverLink->setToolTip(tr("A web address that opens in the browser when the cover is clicked"));
+    m_coverDrop = new QPushButton(m_coverBox);
+    m_coverDrop->setObjectName(QStringLiteral("coverDrop"));
+    coverButtons->addWidget(m_coverSet);
+    coverButtons->addWidget(m_coverSource);
+    coverButtons->addWidget(m_coverLink);
+    coverButtons->addWidget(m_coverDrop);
+    coverLayout->addLayout(coverButtons);
+    infoLayout->addWidget(m_coverBox);
+    connect(m_coverSet, &QPushButton::clicked, this, &MainWindow::pickCover);
+    connect(m_coverSource, &QPushButton::clicked, this, &MainWindow::chooseCoverSource);
+    connect(m_coverLink, &QPushButton::clicked, this, &MainWindow::chooseCoverLink);
+    connect(m_coverDrop, &QPushButton::clicked, this, [this] {
+        // (the same button undoes what was changed, or takes the cover out)
+        if (m_doc.coverEdited()) {
+            m_doc.undoCover();
+        } else {
+            m_doc.setCover(rfx::FileCover());
+        }
+    });
+
     auto *infoHead = new QHBoxLayout;
     auto *infoLabel = new QLabel(tr("Info"), m_info);
     infoLabel->setForegroundRole(QPalette::PlaceholderText);
@@ -420,6 +438,7 @@ MainWindow::MainWindow()
     connect(m_formatRate, &QDoubleSpinBox::valueChanged, this, [this](double) { if (m_doc.formatEditable()) m_doc.setFormat(m_formatRate->value() * 1e6, m_formatBits->value()); });
     connect(m_formatBits, &QSpinBox::valueChanged, this, [this](int) { if (m_doc.formatEditable()) m_doc.setFormat(m_formatRate->value() * 1e6, m_formatBits->value()); });
     connect(m_processButton, &QPushButton::clicked, this, [this] { process(); });
+    connect(m_updateButton, &QPushButton::clicked, this, [this] { updateFile(); });
     connect(openButton, &QPushButton::clicked, this, &MainWindow::chooseArchive);
     connect(addButton, &QPushButton::clicked, this, &MainWindow::chooseCaptures);
     connect(m_infoButton, &QPushButton::toggled, this, [this](bool on) { showInfo(on); });
@@ -481,8 +500,12 @@ void MainWindow::buildMenus()
     m_pass0Action = file->addAction(tr("Compute &TBC curve"), this, [this] { computePass0(); });
     m_pass0Action->setObjectName(QStringLiteral("computePass0"));
     m_pass0Action->setToolTip(tr("Work out the TBC curve of every track from its RF and keep it in the file (the speed of the disc and the time base correction, which rf-analyse then shows at once)."));
+    m_historyAction = file->addAction(tr("Show the &history…"), this, &MainWindow::showHistory);
+    m_historyAction->setObjectName(QStringLiteral("showHistory"));
+    m_historyAction->setToolTip(tr("What each program did to the opened file: when it was packed, edited, merged, requantised..."));
     connect(file, &QMenu::aboutToShow, this, [this] {
         m_unpackAll->setEnabled(!m_doc.archives().empty());
+        m_historyAction->setEnabled(!m_doc.archive().isEmpty());
         m_verifyAction->setEnabled(!m_doc.archives().empty());
         m_pass0Action->setEnabled(!m_doc.archives().empty() && m_doc.codec() == Codec::Rfx);
     });
@@ -544,56 +567,98 @@ void MainWindow::syncSource()
     m_source->setCurrentIndex(std::max(0, m_source->findData(m_doc.medium())));
 }
 
-// The cover block shows what the list says of the cover.
+// The cover of the file above the information: the picture whole in a frame that fits it, and what the list says of it.
 void MainWindow::syncCover()
 {
     const rfx::FileCover &c = m_doc.cover();
     const QByteArray image(reinterpret_cast<const char *>(c.image.data()), static_cast<qsizetype>(c.image.size()));
-    m_coverView->setContent(image, QString::fromStdString(c.imageUrl), QString::fromStdString(c.linkUrl), m_doc.archive());
-    for (QLineEdit *edit : {m_coverUrl, m_linkUrl}) {
-        const QSignalBlocker blocker(edit);
-        edit->setText(QString::fromStdString(edit == m_coverUrl ? c.imageUrl : c.linkUrl));
+    const QString source = QString::fromStdString(c.imageUrl);
+    const QString link = QString::fromStdString(c.linkUrl);
+    m_coverView->setContent(image, source, link, m_doc.archive());
+    QString text;
+    if (!image.isEmpty()) {
+        const QImage picture = CoverImage::fromData(image);
+        text = tr("Cover · %1 · %2").arg(picture.isNull() ? tr("this picture cannot be read") : tr("%1 × %2").arg(picture.width()).arg(picture.height()), fmt::bytes(static_cast<quint64>(image.size())));
+    } else if (!source.isEmpty()) {
+        text = tr("Cover kept at %1").arg(source);
+    } else {
+        text = tr("Cover: none");
     }
-    m_coverClear->setEnabled(!c.image.empty());
+    if (m_doc.coverEdited()) {
+        text += tr(" · to be written");
+    }
+    if (!link.isEmpty()) {
+        text += QStringLiteral("\n") + tr("Link: %1").arg(link);
+    }
+    m_coverText->setText(text);
+    const bool hasAny = !image.isEmpty() || !source.isEmpty();
+    m_coverSet->setText(hasAny ? tr("Change…") : tr("Add…"));
+    m_coverSet->setToolTip(tr("Choose a picture of the disc (the sleeve, a photograph) to be the cover of the file: it is shown whole and scaled to at most 800 pixels high"));
+    m_coverLink->setText(link.isEmpty() ? tr("Link…") : tr("Link ✎"));
+    m_coverDrop->setVisible(hasAny || m_doc.coverEdited() || !link.isEmpty());
+    m_coverDrop->setText(m_doc.coverEdited() ? tr("Undo") : tr("Remove"));
 }
 
-// A picture is chosen: scaled down to what the file keeps, and put in the list.
+// A picture is chosen: scaled down to what the file keeps (at most 800 pixels high, a PNG or a JPEG), and put in the list.
 void MainWindow::pickCover()
 {
-    const QString path = QFileDialog::getOpenFileName(this, tr("Picture of the disc"), QSettings().value(QStringLiteral("lastDir")).toString(),
-                                                      tr("Pictures (*.png *.jpg *.jpeg *.webp *.bmp *.gif);;All files (*)"));
+    const QString path = QFileDialog::getOpenFileName(this, tr("Cover of the file"), QSettings().value(QStringLiteral("lastDir")).toString(),
+                                                      tr("Pictures (*.png *.jpg *.jpeg *.webp *.gif *.bmp);;All files (*)"));
     if (path.isEmpty()) {
         return;
     }
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-        QMessageBox::warning(this, tr("Picture of the disc"), tr("%1 cannot be read.").arg(QDir::toNativeSeparators(path)));
+        QMessageBox::warning(this, tr("Cover"), tr("%1 cannot be opened.").arg(QFileInfo(path).fileName()));
         return;
     }
     QByteArray cover;
     QString type;
     QString why;
     if (!CoverImage::prepare(file.readAll(), cover, type, &why)) {
-        QMessageBox::warning(this, tr("Picture of the disc"), why);
+        QMessageBox::warning(this, tr("Cover"), tr("%1 cannot be used as a cover: %2").arg(QFileInfo(path).fileName(), why));
         return;
     }
+    QSettings().setValue(QStringLiteral("lastDir"), QFileInfo(path).absolutePath());
     rfx::FileCover c = m_doc.cover();
     c.image.assign(cover.begin(), cover.end());
     c.imageType = type.toStdString();
     m_doc.setCover(c);
 }
 
-// The two addresses are edited: an address that is not valid is refused, and the line goes back to what the list has.
-void MainWindow::editCoverAddresses()
+// The address of a picture kept outside the file (a web address, or a path relative to the folder of the file).
+void MainWindow::chooseCoverSource()
 {
+    bool ok = false;
+    const QString text = QInputDialog::getText(this, tr("Cover of the file"), tr("Address of the picture (http or https), or path of a file, relative to the folder of the .rfx file:"),
+                                               QLineEdit::Normal, QString::fromStdString(m_doc.cover().imageUrl), &ok).trimmed();
+    if (!ok) {
+        return;
+    }
     rfx::FileCover c = m_doc.cover();
-    c.imageUrl = m_coverUrl->text().trimmed().toStdString();
-    c.linkUrl = m_linkUrl->text().trimmed().toStdString();
+    c.imageUrl = text.toStdString();
     try {
         m_doc.setCover(rfx::checkedCover(c));
     } catch (const std::exception &e) {
         QMessageBox::warning(this, tr("Cover"), QString::fromUtf8(e.what()));
-        syncCover();
+    }
+}
+
+// The link that opens when the cover is clicked.
+void MainWindow::chooseCoverLink()
+{
+    bool ok = false;
+    const QString text = QInputDialog::getText(this, tr("Link of the cover"), tr("Web address that opens when the cover is clicked (empty for none):"),
+                                               QLineEdit::Normal, QString::fromStdString(m_doc.cover().linkUrl), &ok).trimmed();
+    if (!ok) {
+        return;
+    }
+    rfx::FileCover c = m_doc.cover();
+    c.linkUrl = text.toStdString();
+    try {
+        m_doc.setCover(rfx::checkedCover(c));
+    } catch (const std::exception &e) {
+        QMessageBox::warning(this, tr("Cover"), QString::fromUtf8(e.what()));
     }
 }
 
@@ -660,6 +725,7 @@ void MainWindow::refreshSummary()
     }
     m_summary->setText(parts.join(QStringLiteral(" · ")));
     m_processButton->setEnabled(m_doc.count() > 0 && (m_doc.archive().isEmpty() || m_doc.isChanged()) && (s.kept + s.added) > 0);
+    m_updateButton->setEnabled(m_doc.canUpdate());
     setWindowTitle(m_doc.archive().isEmpty() ? tr("RF-packer") : tr("RF-packer - %1").arg(QFileInfo(m_doc.archive()).fileName()));
 }
 
@@ -921,6 +987,38 @@ void MainWindow::chooseCaptures()
     if (!paths.isEmpty()) {
         addCaptures(paths);
     }
+}
+
+// What was done to the opened file, one line for each entry of its history (the same as ldx-packer shows).
+QStringList MainWindow::historyLines() const
+{
+    QStringList lines;
+    int number = 0;
+    for (const rfx::HistoryEntry &e : m_doc.history()) {
+        lines << QStringLiteral("%1. %2").arg(++number).arg(QString::fromStdString(rfx::describeHistoryEntry(e)));
+    }
+    return lines;
+}
+
+void MainWindow::showHistory()
+{
+    const QStringList lines = historyLines();
+    QMessageBox box(QMessageBox::Information, tr("History"), lines.isEmpty() ? tr("The history is empty.") : tr("What was done to %1:").arg(QFileInfo(m_doc.archive()).fileName()), QMessageBox::Close, this);
+    box.setObjectName(QStringLiteral("historyBox"));
+    box.setDetailedText(lines.join(QLatin1Char('\n')));
+    box.exec();
+}
+
+// The changes of the metadata are written in the opened file itself (nothing is copied), and the file is read again.
+bool MainWindow::updateFile()
+{
+    QString error;
+    if (!m_doc.update(&error)) {
+        QMessageBox::warning(this, tr("Update"), error);
+        return false;
+    }
+    statusBar()->showMessage(tr("%1 updated").arg(QFileInfo(m_doc.archive()).fileName()), 5000);
+    return true;
 }
 
 bool MainWindow::openArchive(const QString &path)

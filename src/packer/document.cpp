@@ -12,6 +12,7 @@
 
 #include "archive.h"
 #include "capture.h"
+#include "edit.h"
 #include "error.h"
 #include "flacmode.h"
 #include "sampleformat.h"
@@ -20,6 +21,7 @@
 #include <QFileInfo>
 
 #include <algorithm>
+#include <map>
 
 namespace {
 
@@ -93,6 +95,17 @@ static QString mediumOfFile(const QString &path)
 }
 
 // What the file says of its cover.
+// What the file says was done to it.
+static std::vector<rfx::HistoryEntry> historyOfFile(const QString &path)
+{
+    if (rfx::isFlacArchive(path)) {
+        std::vector<rfx::HistoryEntry> history;
+        rfx::readFlacMeta(path, nullptr, nullptr, nullptr, &history);
+        return history;
+    }
+    return rfx::Archive(path).meta().history;
+}
+
 static rfx::FileCover coverOfFile(const QString &path)
 {
     if (rfx::isFlacArchive(path)) {
@@ -134,6 +147,10 @@ bool Document::open(const QString &path, QString *error)
         m_codec = stored ? (storedCodec == "raw" ? Codec::Raw : Codec::Flac) : Codec::Rfx;
         m_medium = mediumOfFile(path);
         m_cover = coverOfFile(path);
+        m_history = historyOfFile(path);
+        m_openedMedium = m_medium;
+        m_openedCover = m_cover;
+        m_openedTracks = m_entries.size();
         m_rateHz = m_entries.empty() ? 0.0 : m_entries.front().meta.rateHz;
         m_bits = m_entries.empty() ? 0 : static_cast<int>(m_entries.front().meta.bits);
         m_touched = false;
@@ -271,6 +288,7 @@ void Document::clear()
     m_codec = Codec::Rfx;
     m_medium.clear();
     m_cover = rfx::FileCover();
+    m_history.clear();
     m_touched = false;
     emit changed();
 }
@@ -366,6 +384,47 @@ Summary Document::summary() const
         }
     }
     return s;
+}
+
+bool Document::canUpdate() const
+{
+    if (!m_opened || m_archives.size() != 1 || m_codec != Codec::Rfx || m_entries.size() != m_openedTracks) {
+        return false;
+    }
+    bool any = m_medium != m_openedMedium || !(m_cover == m_openedCover);
+    for (int i = 0; i < count(); ++i) {
+        const Entry &e = m_entries[static_cast<size_t>(i)];
+        if (e.removed || !e.fromArchive || e.arch != 0 || e.src != static_cast<size_t>(i) || state(i) == EntryState::Recode) {
+            return false;
+        }
+        any = any || metadataEdited(e);
+    }
+    return any;
+}
+
+bool Document::update(QString *error)
+{
+    if (!canUpdate()) {
+        if (error) {
+            *error = QObject::tr("What was changed is more than metadata: use Process.");
+        }
+        return false;
+    }
+    const Job job = toJob(m_archives.front(), rfx::PackOptions());
+    std::map<size_t, rfx::TrackEdit> edits;
+    for (size_t k = 0; k < job.picks.size(); ++k) {
+        edits[job.picks[k].src] = job.picks[k].edit;
+    }
+    const QString path = m_archives.front();
+    try {
+        rfx::updateMetadata(path, edits, m_medium.toStdString(), m_cover);
+    } catch (const std::exception &e) {
+        if (error) {
+            *error = QString::fromUtf8(e.what());
+        }
+        return false;
+    }
+    return open(path, error);
 }
 
 bool Document::isChanged() const

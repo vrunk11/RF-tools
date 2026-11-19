@@ -298,8 +298,13 @@ std::vector<QString> listAsFiles(const Job &job, const QString &work)
 }
 } // namespace
 
-void runJob(const Job &job)
+void runJob(const Job &given)
 {
+    // (what the history of a file written here says it was: the window's Process)
+    Job job = given;
+    if (job.options.historyCommand.empty()) {
+        job.options.historyCommand = "process";
+    }
     if (job.verify) {
         if (job.archive.isEmpty()) {
             throw rfx::Error("nothing to check: no .rfx file is open");

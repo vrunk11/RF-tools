@@ -23,6 +23,7 @@
 #include "spectrumview.h"
 #include "statspanel.h"
 #include "theme.h"
+#include "coverwidget.h"
 #include "trackeditdialog.h"
 #include "tracklist.h"
 #include "waveformview.h"
@@ -548,7 +549,7 @@ void AnalyseGuiTests::viewsHaveWhatToShow()
     // The metadata are those of the selected track.
     session->setSelected(1);
     auto *panel = w.findChild<MetadataPanel *>("metadataPanel");
-    QVERIFY(panel && panel->topLevelItemCount() == 4);
+    QVERIFY(panel && panel->topLevelItemCount() == 5);
 
     // The individual view, a track alone and every lane, and back.
     w.setView(QStringLiteral("individual"));
@@ -791,7 +792,7 @@ void AnalyseGuiTests::opensSeveralFiles()
     session->setSelected(2);
     QCOMPARE(panel->topLevelItemCount(), 3);
     session->setSelected(1);
-    QCOMPARE(panel->topLevelItemCount(), 4);
+    QCOMPARE(panel->topLevelItemCount(), 5);
     auto *deviation = w.findChild<DeviationBlock *>("combinedDeviation")->findChild<DeviationView *>();
     QVERIFY(deviation->curves().isEmpty());
     session->setRfSpeed(true);
@@ -1244,17 +1245,34 @@ void AnalyseGuiTests::showsTheCoverOfTheDisc()
     QVERIFY(session->coverOf(0) == wanted);
     auto *panel = w.findChild<MetadataPanel *>("metadataPanel");
     QVERIFY(panel);
-    QCOMPARE(panel->topLevelItem(0)->text(0), QStringLiteral("Cover"));
-    QCOMPARE(panel->topLevelItem(1)->text(0), QStringLiteral("File"));
-    // (the picture, and the two addresses)
-    QCOMPARE(panel->topLevelItem(0)->childCount(), 3);
+    // (the cover is above the sections, in a sunken frame of its own as in ld-stacker-gui: the picture whole, filling the width)
+    QCOMPARE(panel->topLevelItem(0)->text(0), QStringLiteral("File"));
+    auto *frame = w.findChild<QFrame *>("coverFrame");
+    auto *view = w.findChild<CoverWidget *>("coverView");
+    QVERIFY(frame && view);
+    QVERIFY(frame->isVisibleTo(&w));
+    QVERIFY(view->hasPicture());
+    QCOMPARE(frame->frameShadow(), QFrame::Sunken);
+    QCOMPARE(view->link(), QStringLiteral("https://example.com/disc"));
 
     // A file with no cover has no such section
     MainWindow other;
     QVERIFY(other.openFile(plain));
     auto *otherPanel = other.findChild<MetadataPanel *>("metadataPanel");
     QCOMPARE(otherPanel->topLevelItem(0)->text(0), QStringLiteral("File"));
+    QVERIFY(!other.findChild<QFrame *>("coverFrame")->isVisibleTo(&other));
     QVERIFY(!other.findChild<Session *>()->coverOf(0).any());
+
+
+    // The history of the file is a section of the panel, the newest entry first (the program, what it did, what it says of it)
+    {
+        MainWindow histWindow;
+        QVERIFY(histWindow.openFile(plain));
+        auto *histPanel = histWindow.findChild<MetadataPanel *>("metadataPanel");
+        QCOMPARE(histPanel->topLevelItem(histPanel->topLevelItemCount() - 1)->text(0), QStringLiteral("History"));
+        QVERIFY(histPanel->topLevelItem(histPanel->topLevelItemCount() - 1)->childCount() >= 1);
+        QVERIFY(!histWindow.findChild<Session *>()->historyOf(0).empty());
+    }
 
     // The box that edits the track starts from the cover, says nothing changed until it does, and gives the cover when it was
     TrackEditDialog dialog(session->track(0), session->mediumOf(0), session->coverOf(0));

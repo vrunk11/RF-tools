@@ -13,6 +13,7 @@
 #include "edit.h"
 #include "error.h"
 #include "flacmode.h"
+#include "history.h"
 #include "capture.h"
 #include "packer.h"
 #include "rfsync.h"
@@ -692,6 +693,7 @@ int runEdit(const QString &command, const QStringList &args)
     }
     rfx::PackOptions options;
     const QString bad = work.read(parser, options);
+    options.historyCommand = command.toStdString();   // (what the history of the file says: merge, extract, remove, add or tag)
     if (!bad.isEmpty()) {
         return usageError(bad);
     }
@@ -1023,6 +1025,13 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationVersion(QStringLiteral(APP_VERSION " (" APP_BRANCH " " APP_COMMIT ")"));
 
     QStringList args = app.arguments();
+    {
+        std::vector<std::string> given;
+        for (qsizetype i = 1; i < args.size(); ++i) {
+            given.push_back(args.at(i).toStdString());
+        }
+        rfx::setHistoryContext("rfx", QCoreApplication::applicationVersion().toStdString(), given);
+    }
     if (args.size() < 2) {
         printHelp();
         return kExitUsage;

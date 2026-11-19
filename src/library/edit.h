@@ -18,6 +18,7 @@
 #include <QString>
 
 #include <cstddef>
+#include <map>
 #include <optional>
 #include <vector>
 
@@ -77,6 +78,8 @@ struct Pick
 // one disc in different archives predict each other. Throws rfx::Error.
 void assembleArchives(const std::vector<QString> &archives, const std::vector<Pick> &picks, const QString &output,
                       const PackOptions &options, std::optional<size_t> recodeFrom);
+// What the history says of a writing from picks: "3 tracks from 2 files, 1 new".
+std::string editDetail(const std::vector<Pick> &picks, size_t files);
 
 // The tracks of `archive` listed in `which` (0 is the primary), in their order.
 std::vector<Pick> pickSome(const QString &archive, const std::vector<size_t> &which);
@@ -84,5 +87,13 @@ std::vector<Pick> pickSome(const QString &archive, const std::vector<size_t> &wh
 std::vector<Pick> pickWithout(const QString &archive, const std::vector<size_t> &which);
 // Every track of every archive, one archive after the other.
 std::vector<Pick> pickAll(const std::vector<QString> &archives);
+
+// Whether what is asked of a track changes its metadata only (nothing is coded or copied again): a name, a rate, a note, the bits, the files that go with it, and what is said
+// of the disc and the signal.
+bool changesMetadataOnly(const TrackEdit &edit);
+// Write what is asked of the metadata of an .rfx file in its place, as a newer copy of the metadata added at its end (specification 3.2): nothing is copied or coded again, so it is
+// done at once. `edits` is by track number (0 is the primary); `medium` and `cover`, when given, say it again of the whole file. Throws rfx::Error (and writes nothing) when a
+// track is not there, when an edit asks for more than metadata, or when the file is of the FLAC or raw variant.
+void updateMetadata(const QString &path, const std::map<size_t, TrackEdit> &edits, const std::optional<std::string> &medium, const std::optional<FileCover> &cover);
 
 } // namespace rfx

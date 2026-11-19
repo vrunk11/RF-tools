@@ -129,7 +129,7 @@ bool isFlacArchive(const QString &path)
     return head.contains("matroska");
 }
 
-std::vector<SourceMeta> readFlacMeta(const QString &path, std::string *codec, std::string *medium, FileCover *cover)
+std::vector<SourceMeta> readFlacMeta(const QString &path, std::string *codec, std::string *medium, FileCover *cover, std::vector<HistoryEntry> *history)
 {
     PosFile file(path, PosFile::Mode::Read);
     const ebml::Index idx = ebml::scan(file, std::nullopt);
@@ -137,7 +137,7 @@ std::vector<SourceMeta> readFlacMeta(const QString &path, std::string *codec, st
         if (a.name == kAttachmentName) {
             std::vector<uint8_t> buf(static_cast<size_t>(a.len));
             file.readAt(buf.data(), buf.size(), a.off);
-            return parseFlacMeta(buf.data(), buf.size(), codec, medium, cover);
+            return parseFlacMeta(buf.data(), buf.size(), codec, medium, cover, history);
         }
     }
     throw Error(path.toStdString() + ": no rfx.json attachment (not an rfx archive)");
@@ -241,7 +241,7 @@ void packFlac(const std::vector<QString> &inputs, const QString &output, const P
         tracks.push_back(std::move(sm));
     }
     const QString json = QDir(work).filePath(QStringLiteral("rfx.json"));
-    const std::vector<uint8_t> metaBytes = serializeFlacMeta(tracks, rawPcm ? "raw" : "flac", o.medium.value_or(std::string()), o.cover.value_or(FileCover()));
+    const std::vector<uint8_t> metaBytes = serializeFlacMeta(tracks, rawPcm ? "raw" : "flac", o.medium.value_or(std::string()), o.cover.value_or(FileCover()), historyFor(o, "pack", {}, packDetail(inputs)));
     writeText(json, std::string(metaBytes.begin(), metaBytes.end()));
     const QString tmp = withExtension(output, QStringLiteral("rfx-tmp"));
     QStringList args = {"-v", "error", "-y"};
@@ -289,10 +289,12 @@ std::string flacInfo(const QString &path)
     std::string codec;
     std::string medium;
     FileCover cover;
-    const std::vector<SourceMeta> tracks = readFlacMeta(path, &codec, &medium, &cover);
+    std::vector<HistoryEntry> history;
+    const std::vector<SourceMeta> tracks = readFlacMeta(path, &codec, &medium, &cover, &history);
     std::string out = QString::asprintf("%s: %zu tracks, %s\n", path.toStdString().c_str(), tracks.size(), codec == "raw" ? "raw PCM" : "FLAC").toStdString();
     out += "  source: " + mediumName(medium) + "\n";
     out += describeCover(cover);
+    out += describeHistory(history);
     for (size_t k = 0; k < tracks.size(); ++k) {
         const SourceMeta &sm = tracks[k];
         out += QString::asprintf("  %zu: %s  %llu bytes  %llu samples at %s Hz  format %s\n", k, sm.name.c_str(), static_cast<unsigned long long>(sm.size),
@@ -316,7 +318,8 @@ std::string flacYaml(const QString &path)
     std::string codec;
     std::string medium;
     FileCover cover;
-    const std::vector<SourceMeta> tracks = readFlacMeta(path, &codec, &medium, &cover);
+    std::vector<HistoryEntry> history;
+    const std::vector<SourceMeta> tracks = readFlacMeta(path, &codec, &medium, &cover, &history);
     Node list = Node::array();
     for (size_t k = 0; k < tracks.size(); ++k) {
         const SourceMeta &sm = tracks[k];
@@ -376,6 +379,7 @@ std::string flacYaml(const QString &path)
         doc.set("medium", Node::string(medium));
     }
     putCoverYaml(doc, cover);
+    putHistoryYaml(doc, history);
     doc.set("tracks", list);
     std::string out;
     doc.writeYaml(0, out);
@@ -488,6 +492,7 @@ void assembleStored(const std::vector<QString> &archives, const std::vector<Pick
         std::string codecName;
         std::string medium;
         FileCover cover;
+        std::vector<HistoryEntry> history;
         std::vector<SourceMeta> tracks;
     };
     std::vector<Source> sources;
@@ -495,12 +500,13 @@ void assembleStored(const std::vector<QString> &archives, const std::vector<Pick
         Source s;
         s.stored = isFlacArchive(a);
         if (s.stored) {
-            s.tracks = readFlacMeta(a, &s.codecName, &s.medium, &s.cover);
+            s.tracks = readFlacMeta(a, &s.codecName, &s.medium, &s.cover, &s.history);
         } else {
             const Archive opened(a);
             s.tracks = opened.meta().sources;
             s.medium = opened.meta().medium;
             s.cover = opened.meta().cover;
+            s.history = opened.meta().history;
         }
         sources.push_back(std::move(s));
     }
@@ -532,6 +538,23 @@ void assembleStored(const std::vector<QString> &archives, const std::vector<Pick
         if (from.size() == 1) {
             cover = sources[*from.begin()].cover;
         }
+    }
+    // The history: the histories of the files the tracks come from, then what is done now.
+    std::vector<HistoryEntry> history;
+    if (o.history) {
+        history = *o.history;
+    } else {
+        std::set<size_t> used;
+        for (const Pick &p : picks) {
+            if (p.fromArchive && p.arch < sources.size()) {
+                used.insert(p.arch);
+            }
+        }
+        std::vector<const std::vector<HistoryEntry> *> from;
+        for (const size_t a : used) {
+            from.push_back(&sources[a].history);
+        }
+        history = historyFor(o, "edit", from, editDetail(picks, archives.size()));
     }
     // Tracks of files of the variant that is asked for, and nothing else: the streams are copied as they are (no decoding, no encoding), and
     // only the description of the tracks (rfx.json) is written again, with what the picks change (name, note, files, bits).
@@ -603,7 +626,7 @@ void assembleStored(const std::vector<QString> &archives, const std::vector<Pick
                 ~Remove() { QDir(dir).removeRecursively(); }
             } remove{dir};
             const QString json = QDir(dir).filePath(QStringLiteral("rfx.json"));
-            const std::vector<uint8_t> metaBytes = serializeFlacMeta(tracks, wanted, medium, cover);
+            const std::vector<uint8_t> metaBytes = serializeFlacMeta(tracks, wanted, medium, cover, history);
             writeText(json, std::string(metaBytes.begin(), metaBytes.end()));
             args << "-attach" << json << "-metadata:s:t:0" << "mimetype=application/json" << "-metadata:s:t:0" << "filename=rfx.json" << "-f" << "matroska" << tmp;
             std::fprintf(stderr, "%zu track(s) copied as they are, no decoding and no encoding\n", tracks.size());
@@ -691,6 +714,7 @@ void assembleStored(const std::vector<QString> &archives, const std::vector<Pick
     PackOptions options = o;
     options.medium = medium;
     options.cover = cover;
+    options.history = history;
     options.order = OrderMode::Given;
     // The tracks come out under the names they had, whatever their extensions: the format is given, when it is one for all.
     options.format = same && !format.empty() ? format : "auto";

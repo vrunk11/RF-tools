@@ -83,6 +83,11 @@ public:
     // The picture of the disc and its addresses, of the whole file (rfx::FileCover). Written with the file; an empty one takes them away.
     const rfx::FileCover &cover() const { return m_cover; }
     void setCover(const rfx::FileCover &cover);
+    // What each tool did to the file that was opened, oldest first (specification 3.3); empty for a new list. The file written from the list adds its own entry.
+    const std::vector<rfx::HistoryEntry> &history() const { return m_history; }
+    // Whether the cover differs from the one of the file that was opened, and going back to it.
+    bool coverEdited() const { return m_opened ? !(m_cover == m_openedCover) : false; }
+    void undoCover() { setCover(m_openedCover); }
     void setCodec(Codec codec);
     // What the samples contain, said once for the whole list: the rate (Hz) and the bits they carry. It is read from the archive
     // that was opened and cannot be changed then; only a new list is told what its captures hold.
@@ -108,6 +113,11 @@ public:
 
     EntryState state(int i) const;
     Summary summary() const;
+    // Whether what was changed is metadata only, over the one file that was opened as it is (same tracks, same order, nothing removed, added or coded again): then it can be
+    // written in the file itself, as a newer copy of the metadata added at its end (specification 3.2), with no copy of the file.
+    bool canUpdate() const;
+    // Write it so (see canUpdate), and read the file again. False, with the reason, when it cannot be.
+    bool update(QString *error);
     // Whether anything differs from what was opened (or the list is new and has tracks).
     bool isChanged() const;
     // The job that writes `output` from what is in the list.
@@ -128,6 +138,11 @@ private:
     Codec m_codec = Codec::Rfx;
     QString m_medium;
     rfx::FileCover m_cover;
+    std::vector<rfx::HistoryEntry> m_history;
+    // What the opened file said of the whole file, and how many tracks it has (to know what was changed).
+    QString m_openedMedium;
+    rfx::FileCover m_openedCover;
+    size_t m_openedTracks = 0;
     double m_rateHz = 0.0;
     int m_bits = 0;
 };

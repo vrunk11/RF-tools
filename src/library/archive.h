@@ -74,7 +74,12 @@ private:
 
 // Keep TBC curves in the archive, by track: a block added at the end of the file (nothing else is rewritten), which replaces the ones
 // kept before. Throws rfx::Error when the file is not a predictor archive or cannot be written.
-void savePass0(const QString &path, const std::map<size_t, SavedPass0> &tracks);
+void savePass0(const QString &path, const std::map<size_t, SavedPass0> &tracks, bool logHistory = false);
+// (`logHistory`: the work is a step of its own, so the history of the file says it (`tbc-curve`, the tracks), as a newer copy of the metadata added after the curves; the steps of
+// a writing that has an entry of its own leave it off)
+// Add a newer copy of the metadata at the end of the file, in its place (nothing else is rewritten, specification 3.2); the last copy counts. `meta` must describe the
+// same tracks as the file. Throws rfx::Error.
+void appendMetadata(const QString &path, const ArchiveMeta &meta);
 
 // What `rfx info` prints.
 std::string archiveInfo(const QString &path);

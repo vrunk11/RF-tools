@@ -79,6 +79,8 @@ std::string bitsPerSample(uint64_t packed, uint64_t words)
 
 // The timestamp of the cluster of the metadata track that holds the TBC curves (0 is the metadata).
 constexpr uint64_t kSpeedTimestamp = 1;
+// The timestamp of the cluster of the metadata track that holds a newer copy of the metadata, added at the end of the file (the last one counts).
+constexpr uint64_t kMetaUpdateTimestamp = 2;
 
 } // namespace
 
@@ -115,6 +117,24 @@ Archive::Archive(const QString &path)
     std::vector<uint8_t> buf(static_cast<size_t>(metaBlock->len));
     m_file->readAt(buf.data(), buf.size(), metaBlock->off);
     m_meta = parseMeta(buf.data(), buf.size());
+    // A newer copy of the metadata added at the end of the file (specification 3.2): the last one counts. It says the same tracks of the same archive.
+    {
+        const ebml::BlockRef *newer = nullptr;
+        for (const ebml::BlockRef &b : idx.blocks) {
+            if (b.track == *metaTrack && b.ts == kMetaUpdateTimestamp) {
+                newer = &b;
+            }
+        }
+        if (newer) {
+            std::vector<uint8_t> data(static_cast<size_t>(newer->len));
+            m_file->readAt(data.data(), data.size(), newer->off);
+            ArchiveMeta updated = parseMeta(data.data(), data.size());
+            if (updated.sources.size() != m_meta.sources.size() || updated.segment != m_meta.segment) {
+                throw Error("the metadata added at the end of the file do not describe its tracks");
+            }
+            m_meta = std::move(updated);
+        }
+    }
 
     for (const ebml::BlockRef &b : idx.blocks) {
         if (b.track != *mapTrack) {
@@ -199,6 +219,7 @@ std::string archiveInfo(const QString &path)
     std::string out = format("%s: %zu tracks, segments of %zu samples\n", path.toStdString().c_str(), m.sources.size(), m.segment);
     out += "  source: " + mediumName(m.medium) + "\n";
     out += describeCover(m.cover);
+    out += describeHistory(m.history);
     for (size_t k = 0; k < m.sources.size(); ++k) {
         const SourceMeta &sm = m.sources[k];
         const uint64_t packed = a.packedBytes(k);
@@ -334,6 +355,7 @@ std::string archiveYaml(const QString &path)
         doc.set("medium", Node::string(m.medium));
     }
     putCoverYaml(doc, m.cover);
+    putHistoryYaml(doc, m.history);
     doc.set("tracks", tracks);
     std::string out;
     doc.writeYaml(0, out);
@@ -492,7 +514,30 @@ void unpackMetadata(const QString &path, const QString &outdir, std::optional<si
     std::printf("%s\n", QDir::toNativeSeparators(target).toStdString().c_str());
 }
 
-void savePass0(const QString &path, const std::map<size_t, SavedPass0> &tracks)
+void appendMetadata(const QString &path, const ArchiveMeta &meta)
+{
+    // (the file is read first: it must be an archive of the same tracks, and the metadata track is the one after the data tracks)
+    uint64_t metaTrack = 0;
+    {
+        const Archive archive(path);
+        if (archive.meta().sources.size() != meta.sources.size() || archive.meta().segment != meta.segment) {
+            throw Error("the metadata to add do not describe the tracks of " + path.toStdString());
+        }
+        metaTrack = meta.sources.size() + 1;
+    }
+    const std::vector<uint8_t> json = serializeMeta(meta);
+    parseMeta(json.data(), json.size());   // (what is written is read back before it is written: a document that is not valid is not added)
+    const ebml::Bytes block = ebml::cluster(kMetaUpdateTimestamp, metaTrack, ebml::Bytes(json.begin(), json.end()));
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Append)) {
+        throw Error(path.toStdString() + ": cannot be written: " + file.errorString().toStdString());
+    }
+    if (file.write(reinterpret_cast<const char *>(block.data()), static_cast<qint64>(block.size())) != static_cast<qint64>(block.size()) || !file.flush()) {
+        throw Error(path.toStdString() + ": the metadata could not be written: " + file.errorString().toStdString());
+    }
+}
+
+void savePass0(const QString &path, const std::map<size_t, SavedPass0> &tracks, bool logHistory)
 {
     // (the archive is read first: it must be one, and the metadata track is the one after the data tracks)
     uint64_t metaTrack = 0;
@@ -526,6 +571,16 @@ void savePass0(const QString &path, const std::map<size_t, SavedPass0> &tracks)
     }
     if (file.write(reinterpret_cast<const char *>(block.data()), static_cast<qint64>(block.size())) != static_cast<qint64>(block.size()) || !file.flush()) {
         throw Error(path.toStdString() + ": the TBC curve could not be written: " + file.errorString().toStdString());
+    }
+    if (logHistory) {
+        file.close();
+        std::string tracksText;
+        for (const auto &entry : tracks) {
+            tracksText += (tracksText.empty() ? "" : ", ") + std::to_string(entry.first);
+        }
+        ArchiveMeta meta = Archive(path).meta();
+        meta.history.push_back(newHistoryEntry("tbc-curve", std::string(tracks.size() == 1 ? "track " : "tracks ") + tracksText));
+        appendMetadata(path, meta);
     }
 }
 
