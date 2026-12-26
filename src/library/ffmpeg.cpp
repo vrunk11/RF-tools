@@ -92,7 +92,7 @@ std::optional<CompressedHeader> probeCompressed(const QString &path)
     }
     const QString s = line.captured(0);
     CompressedHeader h;
-    static const QRegularExpression duration(QStringLiteral(R"(Duration: (d+):(d+):(d+(?:.d+)?))"));
+    static const QRegularExpression duration(QStringLiteral(R"(Duration: (\d+):(\d+):(\d+(?:\.\d+)?))"));
     const QRegularExpressionMatch d = duration.match(text);
     if (d.hasMatch()) {
         h.durationSeconds = d.captured(1).toDouble() * 3600.0 + d.captured(2).toDouble() * 60.0 + d.captured(3).toDouble();

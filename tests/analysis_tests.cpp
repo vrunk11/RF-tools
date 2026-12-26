@@ -462,8 +462,21 @@ void testCompressedHeader()
     if (header) {
         CHECK(header->headerRate == 40000);
         CHECK(header->bits == 16);
+        CHECK(std::abs(header->durationSeconds - 1.0) < 0.02);
     }
     CHECK(!rfx::probeCompressed(dir.filePath("missing.flac")).has_value());
+
+    // An Ogg-FLAC .ldf has no STREAMINFO at its start: its length is the one ffmpeg says.
+    const QString ogg = dir.filePath("x.ldf");
+    QProcess makeOgg;
+    makeOgg.start(rfx::ffmpegProgram(), {"-v", "error", "-y", "-i", flac, "-c:a", "flac", "-f", "ogg", ogg});
+    CHECK(makeOgg.waitForStarted() && makeOgg.waitForFinished(30000) && makeOgg.exitCode() == 0);
+    rfx::CaptureSpec spec;
+    spec.rateHz = 40e6;
+    spec.compressed = true;
+    rfx::TrackReader reader(ogg, spec);
+    const uint64_t words = reader.meta().sources[0].words;
+    CHECK(words >= 39600 && words <= 40400);
 }
 
 // A compressed capture is read where it is asked for: ffmpeg jumps there, and the samples are exact.
