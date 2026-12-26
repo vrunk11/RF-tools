@@ -795,7 +795,7 @@ void testCover()
         rfx::FileCover next = good;
         next.linkUrl = "https://example.org/";
         rfx::updateMetadata(file, edits, std::string("ld"), next);
-        const rfx::ArchiveMeta &m = rfx::Archive(file).meta();
+        const rfx::ArchiveMeta m = rfx::Archive(file).meta();
         CHECK(m.sources[0].notes == "said afterwards" && m.sources[0].reference == "LD-1234" && m.medium == "ld" && m.cover == next);
         CHECK(QFileInfo(file).size() - before < 4096 + static_cast<qint64>(good.image.size()) * 2);
         CHECK(rfx::verifyArchive(file).front().ok);
